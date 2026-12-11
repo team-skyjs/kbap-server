@@ -13,10 +13,14 @@ class RedisPopularFoodRankingStore(
     val key = "popular-food:ranking:$formatVersion"
     val channel = "popular-food:ranking:$formatVersion:updated"
 
-    override fun publish(ranking: PopularFoodRanking) {
+    override fun save(ranking: PopularFoodRanking) {
         val json = mapper.writeValueAsString(ranking)
         redisTemplate.opsForValue().set(key, json)
         redisTemplate.convertAndSend(channel, json)
+    }
+
+    override fun broadcast(ranking: PopularFoodRanking) {
+        redisTemplate.convertAndSend(channel, mapper.writeValueAsString(ranking))
     }
 
     override fun get(): PopularFoodRanking? = redisTemplate.opsForValue().get(key)?.let(::decode)

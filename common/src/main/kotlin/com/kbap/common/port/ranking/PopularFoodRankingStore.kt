@@ -11,7 +11,9 @@ data class PopularFoodRanking(val version: Long, val foods: List<PopularFood>) {
 }
 
 interface PopularFoodRankingStore {
-    fun publish(ranking: PopularFoodRanking)
+    fun save(ranking: PopularFoodRanking)
+
+    fun broadcast(ranking: PopularFoodRanking)
 
     fun get(): PopularFoodRanking?
 }

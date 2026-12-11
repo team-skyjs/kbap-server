@@ -28,7 +28,7 @@ class BatchJobScheduler(
     @Scheduled(cron = "0 30 * * * *", zone = TIME_ZONE)
     fun syncFoodVectors() = launch("foodVectorSyncJob")
 
-    @Scheduled(cron = PopularFoodRankingBatchConfig.EVERY_30_MINUTES, zone = TIME_ZONE)
+    @Scheduled(cron = PopularFoodRankingBatchConfig.EVERY_HOUR, zone = TIME_ZONE)
     fun refreshPopularFoodRanking() = launch(PopularFoodRankingBatchConfig.JOB)
 
     @Scheduled(cron = ScanSuggestionSendWindow.DAILY_AT_11_00, zone = TIME_ZONE)

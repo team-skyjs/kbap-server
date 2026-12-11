@@ -36,7 +36,7 @@ class PopularFoodRankingBatchConfig(
                     foodRepository.findPopularFoods(LocalDateTime.now(clock), PopularFoodRanking.SIZE)
                 }!!
                 val ranking = PopularFoodRanking(version = clock.millis(), foods = foods)
-                rankingStore.publish(ranking)
+                rankingStore.save(ranking)
                 logger.info("홈 인기 음식 순위 갱신 version={} foodIds={}", ranking.version, foods.map { it.foodId })
                 RepeatStatus.FINISHED
             }, ResourcelessTransactionManager())
@@ -50,7 +50,7 @@ class PopularFoodRankingBatchConfig(
 
     companion object {
         const val JOB = "popularFoodRankingJob"
-        const val EVERY_30_MINUTES = "0 */30 * * * *"
+        const val EVERY_HOUR = "0 0 * * * *"
 
         private val logger = LoggerFactory.getLogger(PopularFoodRankingBatchConfig::class.java)
     }
