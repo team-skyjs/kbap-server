@@ -1,6 +1,6 @@
 package com.kbap.common.infra.redis
 
-import com.kbap.common.port.ranking.PopularFoodRanking
+import com.kbap.common.domain.food.model.PopularFood
 import com.kbap.common.port.ranking.PopularFoodRankingStore
 import org.springframework.data.redis.core.StringRedisTemplate
 import tools.jackson.module.kotlin.jacksonObjectMapper
@@ -13,21 +13,17 @@ class RedisPopularFoodRankingStore(
     val key = "popular-food:ranking:$formatVersion"
     val channel = "popular-food:ranking:$formatVersion:updated"
 
-    override fun save(ranking: PopularFoodRanking) {
-        val json = mapper.writeValueAsString(ranking)
+    override fun save(foods: List<PopularFood>) {
+        val json = mapper.writeValueAsString(foods)
         redisTemplate.opsForValue().set(key, json)
         redisTemplate.convertAndSend(channel, json)
     }
 
-    override fun broadcast(ranking: PopularFoodRanking) {
-        redisTemplate.convertAndSend(channel, mapper.writeValueAsString(ranking))
-    }
-
-    override fun get(): PopularFoodRanking? = redisTemplate.opsForValue().get(key)?.let(::decode)
+    override fun get(): List<PopularFood>? = redisTemplate.opsForValue().get(key)?.let(::decode)
 
     companion object {
         private val mapper = jacksonObjectMapper()
 
-        fun decode(json: String): PopularFoodRanking = mapper.readValue(json)
+        fun decode(json: String): List<PopularFood> = mapper.readValue(json)
     }
 }

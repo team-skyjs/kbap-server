@@ -17,6 +17,8 @@ data class PopularFood(
     fun overallRisk(avoidedCodes: Set<String>): RiskLevel = FoodIngredient.overallRisk(ingredients, avoidedCodes)
 
     companion object {
+        const val RANKING_SIZE = 10
+
         fun from(food: Food): PopularFood =
             PopularFood(
                 foodId = food.id,

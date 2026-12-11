@@ -1,7 +1,7 @@
 package com.kbap.api.food
 
 import com.kbap.common.domain.food.FoodJpaRepository
-import com.kbap.common.port.ranking.PopularFoodRanking
+import com.kbap.common.domain.food.model.PopularFood
 import com.kbap.common.port.ranking.PopularFoodRankingStore
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
@@ -16,15 +16,10 @@ class FakePopularFoodRankingStore(
 ) : PopularFoodRankingStore {
     private val readOnly = TransactionTemplate(transactionManager).apply { isReadOnly = true }
 
-    override fun save(ranking: PopularFoodRanking) = Unit
+    override fun save(foods: List<PopularFood>) = Unit
 
-    override fun broadcast(ranking: PopularFoodRanking) = Unit
-
-    override fun get(): PopularFoodRanking =
-        PopularFoodRanking(
-            version = 0,
-            foods = readOnly.execute { foodRepository.findPopularFoods(LocalDateTime.now(), PopularFoodRanking.SIZE) }!!,
-        )
+    override fun get(): List<PopularFood> =
+        readOnly.execute { foodRepository.findPopularFoods(LocalDateTime.now(), PopularFood.RANKING_SIZE) }!!
 }
 
 @Configuration
