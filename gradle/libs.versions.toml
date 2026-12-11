@@ -60,8 +60,6 @@ spring-boot-starter-actuator = { module = "org.springframework.boot:spring-boot-
 # 관측: 앱이 홈서버 Prometheus 의 OTLP 수신기로 직접 푸시(2026-11-03, Alloy 사이드카 대체). spring-boot-opentelemetry 는 리소스 속성(service.instance.id 등) 바인딩용 — 버전은 Spring Boot BOM 관리.
 micrometer-registry-otlp = { module = "io.micrometer:micrometer-registry-otlp" }
 spring-boot-opentelemetry = { module = "org.springframework.boot:spring-boot-opentelemetry" }
-# 홈 인기 음식 id 캐시(KB-725): 프로세스 내 TTL 캐시 — 버전은 Spring Boot BOM 관리.
-caffeine = { module = "com.github.ben-manes.caffeine:caffeine" }
 spring-boot-starter-data-jpa = { module = "org.springframework.boot:spring-boot-starter-data-jpa" }
 spring-boot-starter-data-redis = { module = "org.springframework.boot:spring-boot-starter-data-redis" }
 spring-boot-starter-thymeleaf = { module = "org.springframework.boot:spring-boot-starter-thymeleaf" }

@@ -16,7 +16,7 @@ class FakePopularFoodRankingStore(
 ) : PopularFoodRankingStore {
     private val readOnly = TransactionTemplate(transactionManager).apply { isReadOnly = true }
 
-    override fun save(ranking: PopularFoodRanking) = Unit
+    override fun publish(ranking: PopularFoodRanking) = Unit
 
     override fun get(): PopularFoodRanking =
         PopularFoodRanking(

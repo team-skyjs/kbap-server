@@ -36,7 +36,7 @@ class PopularFoodRankingBatchConfig(
                     foodRepository.findPopularFoods(LocalDateTime.now(clock), PopularFoodRanking.SIZE)
                 }!!
                 val ranking = PopularFoodRanking(version = clock.millis(), foods = foods)
-                rankingStore.save(ranking)
+                rankingStore.publish(ranking)
                 logger.info("홈 인기 음식 순위 갱신 version={} foodIds={}", ranking.version, foods.map { it.foodId })
                 RepeatStatus.FINISHED
             }, ResourcelessTransactionManager())
