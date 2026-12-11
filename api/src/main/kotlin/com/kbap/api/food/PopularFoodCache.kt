@@ -1,7 +1,7 @@
 package com.kbap.api.food
 
 import com.kbap.common.domain.food.FoodJpaRepository
-import com.kbap.common.domain.food.model.PopularFood
+import com.kbap.common.port.ranking.message.PopularFood
 import com.kbap.common.port.ranking.PopularFoodRankingStore
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
@@ -53,7 +53,7 @@ class PopularFoodCache internal constructor(
 
     companion object {
         private fun aggregating(foodRepository: FoodJpaRepository, readOnly: TransactionTemplate): () -> List<PopularFood> = {
-            readOnly.execute { foodRepository.findPopularFoods(LocalDateTime.now(), PopularFood.RANKING_SIZE) }!!
+            readOnly.execute { foodRepository.findPopularFoods(LocalDateTime.now(), PopularFood.RANKING_SIZE).map(PopularFood::from) }!!
         }
     }
 }

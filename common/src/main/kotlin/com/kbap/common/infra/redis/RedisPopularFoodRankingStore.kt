@@ -1,6 +1,6 @@
 package com.kbap.common.infra.redis
 
-import com.kbap.common.domain.food.model.PopularFood
+import com.kbap.common.port.ranking.message.PopularFood
 import com.kbap.common.port.ranking.PopularFoodRankingStore
 import org.springframework.data.redis.core.StringRedisTemplate
 import tools.jackson.module.kotlin.jacksonObjectMapper

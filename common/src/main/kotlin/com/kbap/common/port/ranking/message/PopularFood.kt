@@ -1,6 +1,9 @@
-package com.kbap.common.domain.food.model
+package com.kbap.common.port.ranking.message
 
 import com.kbap.common.domain.LanguageCode
+import com.kbap.common.domain.food.model.Food
+import com.kbap.common.domain.food.model.FoodIngredient
+import com.kbap.common.domain.food.model.RiskLevel
 import java.time.LocalDateTime
 
 data class PopularFood(

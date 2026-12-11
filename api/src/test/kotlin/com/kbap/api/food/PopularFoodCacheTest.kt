@@ -1,6 +1,6 @@
 package com.kbap.api.food
 
-import com.kbap.common.domain.food.model.PopularFood
+import com.kbap.common.port.ranking.message.PopularFood
 import com.kbap.common.port.ranking.PopularFoodRankingStore
 import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.matchers.shouldBe

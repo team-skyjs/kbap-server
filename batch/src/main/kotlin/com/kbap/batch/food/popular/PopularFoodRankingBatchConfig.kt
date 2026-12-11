@@ -2,7 +2,7 @@ package com.kbap.batch.food.popular
 
 import com.kbap.batch.util.JobNameMdcListener
 import com.kbap.common.domain.food.FoodJpaRepository
-import com.kbap.common.domain.food.model.PopularFood
+import com.kbap.common.port.ranking.message.PopularFood
 import com.kbap.common.port.ranking.PopularFoodRankingStore
 import org.slf4j.LoggerFactory
 import org.springframework.batch.core.job.Job
@@ -33,7 +33,7 @@ class PopularFoodRankingBatchConfig(
         val step = StepBuilder("${JOB}Step", jobRepository)
             .tasklet({ _, _ ->
                 val foods = readOnly.execute {
-                    foodRepository.findPopularFoods(LocalDateTime.now(clock), PopularFood.RANKING_SIZE)
+                    foodRepository.findPopularFoods(LocalDateTime.now(clock), PopularFood.RANKING_SIZE).map(PopularFood::from)
                 }!!
                 rankingStore.save(foods)
                 logger.info("홈 인기 음식 순위 갱신 foodIds={}", foods.map { it.foodId })

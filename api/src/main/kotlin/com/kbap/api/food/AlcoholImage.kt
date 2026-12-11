@@ -1,7 +1,7 @@
 package com.kbap.api.food
 
 import com.kbap.common.domain.food.model.Food
-import com.kbap.common.domain.food.model.PopularFood
+import com.kbap.common.port.ranking.message.PopularFood
 import com.kbap.common.port.llm.MenuNameKind
 import com.kbap.common.util.ImageUrls
 import org.springframework.beans.factory.annotation.Value
