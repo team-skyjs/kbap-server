@@ -1,5 +1,6 @@
 package com.kbap.batch.food.popular
 
+import com.kbap.batch.notification.nowInJvmZone
 import com.kbap.batch.util.JobNameMdcListener
 import com.kbap.common.domain.food.FoodJpaRepository
 import com.kbap.common.port.ranking.message.PopularFood
@@ -17,7 +18,6 @@ import org.springframework.context.annotation.Configuration
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import java.time.Clock
-import java.time.LocalDateTime
 
 @Configuration
 class PopularFoodRankingBatchConfig(
@@ -33,7 +33,7 @@ class PopularFoodRankingBatchConfig(
         val step = StepBuilder("${JOB}Step", jobRepository)
             .tasklet({ _, _ ->
                 val foods = readOnly.execute {
-                    foodRepository.findPopularFoods(LocalDateTime.now(clock), PopularFood.RANKING_SIZE).map(PopularFood::from)
+                    foodRepository.findPopularFoods(clock.nowInJvmZone(), PopularFood.RANKING_SIZE).map(PopularFood::from)
                 }!!
                 rankingStore.save(foods)
                 logger.info("홈 인기 음식 순위 갱신 foodIds={}", foods.map { it.foodId })
