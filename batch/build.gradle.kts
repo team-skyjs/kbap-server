@@ -9,6 +9,7 @@ dependencies {
     "implementation"(libs.aws.sqs)
 
     "implementation"("org.springframework.boot:spring-boot-starter-batch")
+    "implementation"(libs.spring.boot.starter.data.redis)
     "implementation"(libs.spring.boot.starter.web)
     "implementation"(libs.spring.boot.starter.actuator)
     "runtimeOnly"(libs.micrometer.registry.otlp)

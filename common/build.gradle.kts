@@ -19,5 +19,6 @@ dependencies {
     "api"(libs.aws.s3vectors)
     "implementation"(libs.aws.sqs)
     "implementation"(libs.spring.web)
+    "implementation"("org.springframework.data:spring-data-redis")
     "implementation"("tools.jackson.module:jackson-module-kotlin")
 }

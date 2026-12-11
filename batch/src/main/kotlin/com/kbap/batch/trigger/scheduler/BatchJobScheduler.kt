@@ -1,5 +1,6 @@
 package com.kbap.batch.trigger.scheduler
 
+import com.kbap.batch.food.popular.PopularFoodRankingBatchConfig
 import com.kbap.batch.notification.receipt.PushReceiptSyncBatchConfig
 import com.kbap.batch.notification.reminder.ReviewReminderPushBatchConfig
 import com.kbap.batch.notification.suggestion.ScanSuggestionPushBatchConfig
@@ -26,6 +27,9 @@ class BatchJobScheduler(
 
     @Scheduled(cron = "0 30 * * * *", zone = TIME_ZONE)
     fun syncFoodVectors() = launch("foodVectorSyncJob")
+
+    @Scheduled(cron = PopularFoodRankingBatchConfig.EVERY_30_MINUTES, zone = TIME_ZONE)
+    fun refreshPopularFoodRanking() = launch(PopularFoodRankingBatchConfig.JOB)
 
     @Scheduled(cron = ScanSuggestionSendWindow.DAILY_AT_11_00, zone = TIME_ZONE)
     fun pushLunchScanSuggestions() = launch(ScanSuggestionPushBatchConfig.jobNameOf(MealSlot.LUNCH))
