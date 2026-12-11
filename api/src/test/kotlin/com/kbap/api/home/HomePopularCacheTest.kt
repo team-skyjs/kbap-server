@@ -3,7 +3,7 @@ package com.kbap.api.home
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.kbap.api.IntegrationTest
-import com.kbap.api.food.PopularFoodIdCache
+import com.kbap.api.food.PopularFoodCache
 import com.kbap.common.domain.member.model.MemberRole
 import com.kbap.common.port.auth.TokenIssuer
 import io.kotest.core.spec.style.BehaviorSpec
@@ -33,7 +33,7 @@ class HomePopularCacheTest : BehaviorSpec() {
     private lateinit var tokenIssuer: TokenIssuer
 
     @Autowired
-    private lateinit var popularFoodIdCache: PopularFoodIdCache
+    private lateinit var popularFoodCache: PopularFoodCache
 
     private val mapper: ObjectMapper = jacksonObjectMapper()
 
@@ -57,7 +57,7 @@ class HomePopularCacheTest : BehaviorSpec() {
 
         beforeContainer {
             HomeTestSeed.reset(dataSource)
-            popularFoodIdCache.invalidateAll()
+            popularFoodCache.invalidateAll()
         }
 
         given("조회수 기반 인기 음식 순위") {
@@ -94,12 +94,14 @@ class HomePopularCacheTest : BehaviorSpec() {
             }
 
             `when`("캐시된 목록의 음식이 삭제되면") {
-                then("다음 홈 응답의 popularFoods 에 2 가 없고 1·3 은 남는다") {
+                then("다음 순위 갱신 전까지는 캐시된 목록을 그대로 응답하고, 갱신 뒤에는 2 가 빠진다") {
                     HomeTestSeed.seedReadyFoods(dataSource, 3)
                     popularIds(null) shouldContainExactlyInAnyOrder listOf(1L, 2L, 3L)
 
                     execute("UPDATE food SET status = 'DELETED' WHERE id = 2")
+                    popularIds(null) shouldContainExactlyInAnyOrder listOf(1L, 2L, 3L)
 
+                    popularFoodCache.invalidateAll()
                     val ids = popularIds(null)
                     ids shouldNotContain 2L
                     ids shouldContainExactlyInAnyOrder listOf(1L, 3L)

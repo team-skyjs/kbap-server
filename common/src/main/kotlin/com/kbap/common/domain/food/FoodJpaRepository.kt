@@ -298,6 +298,9 @@ interface FoodJpaRepository : JpaRepository<Food, Long>, FoodRepositoryCustom {
     )
     fun findPopular(@Param("since") since: LocalDateTime, @Param("size") size: Int): List<Food>
 
+    fun findPopularFoods(now: LocalDateTime, size: Int): List<Food> =
+        findPopular(now.minusDays(POPULAR_WINDOW_DAYS), size)
+
     @Query(
         nativeQuery = true,
         value = """
@@ -320,6 +323,8 @@ interface FoodJpaRepository : JpaRepository<Food, Long>, FoodRepositoryCustom {
     fun decreaseReviewCount(@Param("foodId") foodId: Long): Int
 
     companion object {
+        const val POPULAR_WINDOW_DAYS = 3L
+
         const val IMAGE_CANDIDATE =
             "f.contentStatus = com.kbap.common.domain.food.model.FoodContentStatus.PENDING_IMAGE " +
                 "and not exists (select 1 from ImageBatchItem i where i.foodId = f.id " +

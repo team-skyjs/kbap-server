@@ -9,4 +9,10 @@ data class FoodIngredient(
     @JsonProperty("inclusion_percent") val inclusionPercent: Int,
 ) {
     fun riskLevel(): RiskLevel = RiskLevel.fromInclusionProbability(inclusionPercent)
+
+    companion object {
+        fun overallRisk(ingredients: List<FoodIngredient>?, avoidedCodes: Set<String>): RiskLevel =
+            if (ingredients == null) RiskLevel.UNKNOWN
+            else RiskLevel.aggregate(ingredients.filter { it.code in avoidedCodes }.map { it.riskLevel() })
+    }
 }

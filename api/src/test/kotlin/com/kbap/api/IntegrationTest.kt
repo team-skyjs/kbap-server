@@ -1,6 +1,7 @@
 package com.kbap.api
 
 import com.kbap.api.auth.FakeSocialTokenVerifierConfig
+import com.kbap.api.food.FakePopularFoodRankingConfig
 import com.kbap.api.notification.FakePushClientConfig
 import com.kbap.api.place.FakePlaceSearchConfig
 import com.kbap.common.core.testsupport.MySqlContainerConfig
@@ -19,5 +20,6 @@ import org.springframework.context.annotation.Import
     FakeSocialTokenVerifierConfig::class,
     FakePlaceSearchConfig::class,
     FakePushClientConfig::class,
+    FakePopularFoodRankingConfig::class,
 )
 annotation class IntegrationTest

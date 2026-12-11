@@ -22,7 +22,10 @@ class RedisRefreshTokenStoreClusterModeTest : BehaviorSpec({
 
     val container = GenericContainer(DockerImageName.parse(RedisContainerConfig.REDIS_IMAGE))
         .withExposedPorts(RedisContainerConfig.REDIS_PORT)
-        .withCommand("redis-server", "--cluster-enabled", "yes", "--cluster-config-file", "nodes.conf", "--appendonly", "no")
+        .withCommand(
+            "redis-server", "--cluster-enabled", "yes", "--cluster-config-file", "nodes.conf", "--appendonly", "no",
+            "--cluster-bus-port-protected-mode", "no",
+        )
         .waitingFor(Wait.forLogMessage(".*Ready to accept connections.*", 1))
 
     lateinit var redisTemplate: StringRedisTemplate

@@ -1,0 +1,56 @@
+package com.kbap.batch.food.popular
+
+import com.kbap.batch.notification.nowInJvmZone
+import com.kbap.batch.util.JobNameMdcListener
+import com.kbap.common.domain.food.FoodJpaRepository
+import com.kbap.common.port.ranking.message.PopularFood
+import com.kbap.common.port.ranking.PopularFoodRankingStore
+import org.slf4j.LoggerFactory
+import org.springframework.batch.core.job.Job
+import org.springframework.batch.core.job.builder.JobBuilder
+import org.springframework.batch.core.job.parameters.RunIdIncrementer
+import org.springframework.batch.core.repository.JobRepository
+import org.springframework.batch.core.step.builder.StepBuilder
+import org.springframework.batch.infrastructure.repeat.RepeatStatus
+import org.springframework.batch.infrastructure.support.transaction.ResourcelessTransactionManager
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
+import java.time.Clock
+
+@Configuration
+class PopularFoodRankingBatchConfig(
+    private val jobRepository: JobRepository,
+    private val foodRepository: FoodJpaRepository,
+    private val rankingStore: PopularFoodRankingStore,
+    private val transactionManager: PlatformTransactionManager,
+    private val jobNameMdcListener: JobNameMdcListener,
+) {
+    @Bean
+    fun popularFoodRankingJob(clock: Clock): Job {
+        val readOnly = TransactionTemplate(transactionManager).apply { isReadOnly = true }
+        val step = StepBuilder("${JOB}Step", jobRepository)
+            .tasklet({ _, _ ->
+                val foods = readOnly.execute {
+                    foodRepository.findPopularFoods(clock.nowInJvmZone(), PopularFood.RANKING_SIZE).map(PopularFood::from)
+                }!!
+                rankingStore.save(foods)
+                logger.info("홈 인기 음식 순위 갱신 foodIds={}", foods.map { it.foodId })
+                RepeatStatus.FINISHED
+            }, ResourcelessTransactionManager())
+            .build()
+        return JobBuilder(JOB, jobRepository)
+            .incrementer(RunIdIncrementer())
+            .listener(jobNameMdcListener)
+            .start(step)
+            .build()
+    }
+
+    companion object {
+        const val JOB = "popularFoodRankingJob"
+        const val EVERY_HOUR = "0 0 * * * *"
+
+        private val logger = LoggerFactory.getLogger(PopularFoodRankingBatchConfig::class.java)
+    }
+}

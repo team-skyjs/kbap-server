@@ -220,8 +220,8 @@ class Food(
             ingredients.orEmpty().any { it.code == ALCOHOL_CODE && it.inclusionPercent >= ALCOHOLIC_DRINK_MIN_PERCENT }
 
     fun overallRisk(avoidedCodes: Set<String>): RiskLevel {
-        if (!isReady() || ingredients == null) return RiskLevel.UNKNOWN
-        return RiskLevel.aggregate(overlappedIngredients(avoidedCodes).map { it.riskLevel() })
+        if (!isReady()) return RiskLevel.UNKNOWN
+        return FoodIngredient.overallRisk(ingredients, avoidedCodes)
     }
 
     fun overlappedIngredients(avoidedCodes: Set<String>): List<FoodIngredient> {

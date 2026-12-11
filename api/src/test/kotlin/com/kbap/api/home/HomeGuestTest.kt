@@ -1,7 +1,7 @@
 package com.kbap.api.home
 
 import com.kbap.api.IntegrationTest
-import com.kbap.api.food.PopularFoodIdCache
+import com.kbap.api.food.PopularFoodCache
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import io.kotest.core.spec.style.BehaviorSpec
@@ -23,14 +23,14 @@ class HomeGuestTest : BehaviorSpec() {
     private lateinit var dataSource: DataSource
 
     @Autowired
-    private lateinit var popularFoodIdCache: PopularFoodIdCache
+    private lateinit var popularFoodCache: PopularFoodCache
 
     private val mapper: ObjectMapper = jacksonObjectMapper()
 
     init {
         beforeContainer {
             HomeTestSeed.reset(dataSource)
-            popularFoodIdCache.invalidateAll()
+            popularFoodCache.invalidateAll()
         }
 
         given("인증 헤더가 없는 요청") {
