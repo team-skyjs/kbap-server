@@ -80,6 +80,12 @@ server:
 # (Spring 프로퍼티 우선순위: 커맨드라인 인자 > 환경변수 > 이 파일).
 #   ./gradlew :batch:bootRun --args='--kbap.food-content-outbox.page-size=200'
 kbap:
+  # 홈 인기 음식 순위(#627) — 배치가 Redis 키 popular-food:ranking:<버전> 에 저장하고 같은 JSON 을
+  # popular-food:ranking:<버전>:updated 채널로 발행한다. PopularFood JSON 형식을 바꾸는 배포에서는 이 값을 올린다(v1→v2).
+  # 카나리 중 구 api 는 이전 버전 키·채널을 그대로 보므로 새 형식을 받지 않는다. 배치를 먼저 올려야 새 api 가 빈 섹션을 보지 않는다.
+  # api·batch 가 같은 값을 써야 하므로 같은 환경변수를 양쪽 yml 에 매핑한다.
+  popular-food:
+    format-version: ${POPULAR_FOOD_FORMAT_VERSION:v1}
   # 가공식품 제품 마스터 미러링(KB-808, S1) — HACCP 제품이미지·포장지표기정보(data.go.kr 15033307)를 선별 유형별 전체 순회로
   # processed_food_product 에 복제하고, 제조사 '알수없음' 행은 식품영양성분DB(15127578) MAKER_NM 으로 보완한다. 매일 04:00 KST.
   # 기본 꺼짐 — 켜려면 PROCESSED_FOOD_MIRROR_ENABLED=true 와 DATA_GO_KR_SERVICE_KEY(SSM 비밀)가 함께 있어야 한다(키 없으면 기동 실패).

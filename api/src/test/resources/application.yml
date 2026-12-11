@@ -22,6 +22,8 @@ spring:
         speech: none
 
 kbap:
+  popular-food:
+    format-version: v1
   food:
     alcohol-image-ref: images/webp/static/alcohol-category.webp
   curation:
