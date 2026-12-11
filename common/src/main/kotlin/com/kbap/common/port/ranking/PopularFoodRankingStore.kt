@@ -1,6 +1,8 @@
 package com.kbap.common.port.ranking
 
-data class PopularFoodRanking(val version: Long, val ids: List<Long>) {
+import com.kbap.common.domain.food.model.PopularFood
+
+data class PopularFoodRanking(val version: Long, val foods: List<PopularFood>) {
     companion object {
         const val SIZE = 10
     }

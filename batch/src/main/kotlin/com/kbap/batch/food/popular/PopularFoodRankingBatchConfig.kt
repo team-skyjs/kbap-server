@@ -32,12 +32,12 @@ class PopularFoodRankingBatchConfig(
         val readOnly = TransactionTemplate(transactionManager).apply { isReadOnly = true }
         val step = StepBuilder("${JOB}Step", jobRepository)
             .tasklet({ _, _ ->
-                val ids = readOnly.execute {
-                    foodRepository.findPopularFoodIds(LocalDateTime.now(clock), PopularFoodRanking.SIZE)
+                val foods = readOnly.execute {
+                    foodRepository.findPopularFoods(LocalDateTime.now(clock), PopularFoodRanking.SIZE)
                 }!!
-                val ranking = PopularFoodRanking(version = clock.millis(), ids = ids)
+                val ranking = PopularFoodRanking(version = clock.millis(), foods = foods)
                 rankingStore.save(ranking)
-                logger.info("홈 인기 음식 순위 갱신 version={} ids={}", ranking.version, ranking.ids)
+                logger.info("홈 인기 음식 순위 갱신 version={} foodIds={}", ranking.version, foods.map { it.foodId })
                 RepeatStatus.FINISHED
             }, ResourcelessTransactionManager())
             .build()

@@ -8,6 +8,7 @@ import com.kbap.common.domain.food.dto.FoodStatusCount
 import com.kbap.common.domain.food.dto.HumanReviewCount
 import com.kbap.common.domain.food.model.Food
 import com.kbap.common.domain.food.model.FoodContentStatus
+import com.kbap.common.domain.food.model.PopularFood
 import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
@@ -298,8 +299,8 @@ interface FoodJpaRepository : JpaRepository<Food, Long>, FoodRepositoryCustom {
     )
     fun findPopular(@Param("since") since: LocalDateTime, @Param("size") size: Int): List<Food>
 
-    fun findPopularFoodIds(now: LocalDateTime, size: Int): List<Long> =
-        findPopular(now.minusDays(POPULAR_WINDOW_DAYS), size).map { it.id }
+    fun findPopularFoods(now: LocalDateTime, size: Int): List<PopularFood> =
+        findPopular(now.minusDays(POPULAR_WINDOW_DAYS), size).map { PopularFood.from(it) }
 
     @Query(
         nativeQuery = true,

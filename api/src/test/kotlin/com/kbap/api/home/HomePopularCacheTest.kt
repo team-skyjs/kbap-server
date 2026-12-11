@@ -3,7 +3,7 @@ package com.kbap.api.home
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.kbap.api.IntegrationTest
-import com.kbap.api.food.PopularFoodIdCache
+import com.kbap.api.food.PopularFoodCache
 import com.kbap.common.domain.member.model.MemberRole
 import com.kbap.common.port.auth.TokenIssuer
 import io.kotest.core.spec.style.BehaviorSpec
@@ -33,7 +33,7 @@ class HomePopularCacheTest : BehaviorSpec() {
     private lateinit var tokenIssuer: TokenIssuer
 
     @Autowired
-    private lateinit var popularFoodIdCache: PopularFoodIdCache
+    private lateinit var popularFoodCache: PopularFoodCache
 
     private val mapper: ObjectMapper = jacksonObjectMapper()
 
@@ -57,7 +57,7 @@ class HomePopularCacheTest : BehaviorSpec() {
 
         beforeContainer {
             HomeTestSeed.reset(dataSource)
-            popularFoodIdCache.invalidateAll()
+            popularFoodCache.invalidateAll()
         }
 
         given("조회수 기반 인기 음식 순위") {

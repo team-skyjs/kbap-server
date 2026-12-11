@@ -1,6 +1,7 @@
 package com.kbap.api.food
 
 import com.kbap.common.domain.food.model.Food
+import com.kbap.common.domain.food.model.PopularFood
 import com.kbap.common.domain.LanguageCode
 import com.kbap.common.domain.food.model.RiskLevel
 import java.time.Instant
@@ -26,6 +27,19 @@ data class FoodSummaryView(
                 spiciness = food.spiciness,
                 overallRiskStatus = food.overallRisk(userAvoidedCodes),
                 publishedAt = food.effectivePublishedAt()?.atZone(ZoneId.systemDefault())?.toInstant(),
+            )
+        }
+
+        fun from(food: PopularFood, lang: LanguageCode, userAvoidedCodes: Set<String>, imageUrl: String?): FoodSummaryView {
+            val localizedName = food.name(lang)
+            return FoodSummaryView(
+                foodId = food.foodId,
+                name = localizedName,
+                koreanName = food.name(LanguageCode.KO).takeIf { it != localizedName },
+                imageRef = imageUrl,
+                spiciness = food.spiciness,
+                overallRiskStatus = food.overallRisk(userAvoidedCodes),
+                publishedAt = food.publishedAt?.atZone(ZoneId.systemDefault())?.toInstant(),
             )
         }
     }

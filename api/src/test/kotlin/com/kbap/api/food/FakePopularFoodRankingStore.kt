@@ -21,7 +21,7 @@ class FakePopularFoodRankingStore(
     override fun get(): PopularFoodRanking =
         PopularFoodRanking(
             version = 0,
-            ids = readOnly.execute { foodRepository.findPopularFoodIds(LocalDateTime.now(), PopularFoodRanking.SIZE) }!!,
+            foods = readOnly.execute { foodRepository.findPopularFoods(LocalDateTime.now(), PopularFoodRanking.SIZE) }!!,
         )
 }
 

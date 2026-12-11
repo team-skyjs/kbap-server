@@ -5,6 +5,7 @@ import com.github.benmanes.caffeine.cache.Caffeine
 import com.github.benmanes.caffeine.cache.Expiry
 import com.github.benmanes.caffeine.cache.LoadingCache
 import com.github.benmanes.caffeine.cache.Ticker
+import com.kbap.common.domain.food.model.PopularFood
 import com.kbap.common.port.ranking.PopularFoodRankingStore
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Autowired
@@ -14,15 +15,15 @@ import java.util.concurrent.Executor
 import java.util.concurrent.ForkJoinPool
 
 @Component
-class PopularFoodIdCache internal constructor(
+class PopularFoodCache internal constructor(
     ticker: Ticker,
     executor: Executor = ForkJoinPool.commonPool(),
-    private val loader: (Int) -> List<Long>,
+    private val loader: (Int) -> List<PopularFood>,
 ) {
     @Autowired
     constructor(rankingStore: PopularFoodRankingStore) : this(
         ticker = Ticker.systemTicker(),
-        loader = { size -> checkNotNull(rankingStore.get()) { "Redis 에 홈 인기 음식 순위가 없다" }.ids.take(size) },
+        loader = { size -> checkNotNull(rankingStore.get()) { "Redis 에 홈 인기 음식 순위가 없다" }.foods.take(size) },
     )
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -52,13 +53,13 @@ class PopularFoodIdCache internal constructor(
             },
         )
 
-    fun getPopularFoodIds(size: Int): List<Long> = cache.get(size)!!.ids
+    fun getPopularFoods(size: Int): List<PopularFood> = cache.get(size)!!.foods
 
     fun invalidateAll() = cache.invalidateAll()
 
     private fun fetch(size: Int): Loaded = Loaded(loader(size), failed = false)
 
-    internal class Loaded(val ids: List<Long>, val failed: Boolean)
+    internal class Loaded(val foods: List<PopularFood>, val failed: Boolean)
 
     companion object {
         val TTL: Duration = Duration.ofHours(1)

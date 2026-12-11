@@ -35,7 +35,7 @@ class FoodService(
     private val scanHistoryRepository: ScanHistoryJpaRepository,
     private val memberService: MemberService,
     private val eventPublisher: ApplicationEventPublisher,
-    private val popularFoodIdCache: PopularFoodIdCache,
+    private val popularFoodCache: PopularFoodCache,
     private val alcoholImage: AlcoholImage,
     @Value("\${kbap.storage.public-base-url:}") private val imagePublicBaseUrl: String,
 ) {
@@ -204,8 +204,13 @@ class FoodService(
     }
 
     @Transactional(readOnly = true)
-    fun getPopularFoods(memberId: Long?, lang: LanguageCode, size: Int): List<FoodSummaryView> =
-        summaryViews(loadInGivenOrder(popularFoodIdCache.getPopularFoodIds(size)), lang, memberId)
+    fun getPopularFoods(memberId: Long?, lang: LanguageCode, size: Int): List<FoodSummaryView> {
+        val userAvoidedCodes = avoidedCodeNames(memberId)
+        return popularFoodCache.getPopularFoods(size).map {
+            val imageUrl = alcoholImage.urlFor(it) ?: ImageUrls.resolve(imagePublicBaseUrl, it.imageRef)
+            FoodSummaryView.from(it, lang, userAvoidedCodes, imageUrl)
+        }
+    }
 
     @Transactional(readOnly = true)
     fun getFoodSummariesInOrder(memberId: Long?, lang: LanguageCode, ids: List<Long>): List<FoodSummaryView> =

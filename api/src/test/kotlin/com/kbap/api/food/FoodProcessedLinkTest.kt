@@ -28,7 +28,7 @@ class FoodProcessedLinkTest : BehaviorSpec() {
     @Autowired private lateinit var mockMvc: MockMvc
     @Autowired private lateinit var dataSource: DataSource
     @Autowired private lateinit var tokenIssuer: TokenIssuer
-    @Autowired private lateinit var popularFoodIdCache: PopularFoodIdCache
+    @Autowired private lateinit var popularFoodCache: PopularFoodCache
 
     private val mapper = jacksonObjectMapper()
 
@@ -172,7 +172,7 @@ class FoodProcessedLinkTest : BehaviorSpec() {
                             .andExpect { status { isOk() } }.andReturn().response,
                     ).path("payload").path("items")
                     listOf(cola, soup).forEach { execute("INSERT INTO food_view_log (food_id, member_id, status, created_at, updated_at) VALUES ($it, NULL, 'ACTIVE', NOW(6), NOW(6))") }
-                    popularFoodIdCache.invalidateAll()
+                    popularFoodCache.invalidateAll()
                     val home = body(
                         mockMvc.get("/api/home?lang=ko") { header("X-API-Version", "1.0") }.andExpect { status { isOk() } }.andReturn().response,
                     ).path("payload").path("popularFoods")
