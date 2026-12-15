@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.event.TransactionPhase
 import org.springframework.transaction.event.TransactionalEventListener
 
-data class PushPrepared(val prepared: PreparedPush)
+data class PushDeliveryRequested(val prepared: PreparedPush)
 
 @Component
 class PushDeliveryListener(
@@ -18,12 +18,12 @@ class PushDeliveryListener(
 
     @Async
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
-    fun deliver(event: PushPrepared) {
+    fun deliver(event: PushDeliveryRequested) {
         try {
             val result = pushHandler.deliver(event.prepared)
             log.info("푸시 발송 notificationIds={} sent={} failed={}", event.prepared.notificationIds, result.sent, result.failed)
         } catch (e: Exception) {
-            log.error("푸시 발송 실패 — 재발송 배치가 다시 보냅니다 notificationIds={}", event.prepared.notificationIds, e)
+            log.error("푸시 발송 실패 — 발송 복구 잡이 다시 보냅니다 notificationIds={}", event.prepared.notificationIds, e)
         }
     }
 }

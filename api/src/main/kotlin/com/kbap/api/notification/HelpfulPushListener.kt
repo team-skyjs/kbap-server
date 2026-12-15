@@ -34,6 +34,6 @@ class HelpfulPushListener(
                 dedupKey = "HELPFUL:${event.reviewId}:${event.likerMemberId}",
             ),
         )
-        if (!prepared.isEmpty()) eventPublisher.publishEvent(PushPrepared(prepared))
+        if (!prepared.isEmpty()) eventPublisher.publishEvent(PushDeliveryRequested(prepared))
     }
 }

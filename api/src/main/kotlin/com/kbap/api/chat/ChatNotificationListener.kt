@@ -1,6 +1,6 @@
 package com.kbap.api.chat
 
-import com.kbap.api.notification.PushPrepared
+import com.kbap.api.notification.PushDeliveryRequested
 import com.kbap.common.domain.member.MemberJpaRepository
 import com.kbap.common.domain.notification.PushRequest
 import com.kbap.common.domain.notification.model.NotificationType
@@ -40,7 +40,7 @@ class ChatNotificationListener(
                 dedupKey = "OPERATOR_CHAT:${event.messageId}",
             ),
         )
-        if (!prepared.isEmpty()) eventPublisher.publishEvent(PushPrepared(prepared))
+        if (!prepared.isEmpty()) eventPublisher.publishEvent(PushDeliveryRequested(prepared))
     }
 
     @Async
