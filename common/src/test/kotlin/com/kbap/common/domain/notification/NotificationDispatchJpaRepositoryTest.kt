@@ -48,8 +48,23 @@ class NotificationDispatchJpaRepositoryTest : BehaviorSpec() {
             Notification.forMember(1L, NotificationType.SCAN_SUGGESTION, "t", "b", mapOf("type" to "SCAN_SUGGESTION")),
         )
 
-        fun dispatch(notificationId: Long, token: String, deviceId: Long? = null, type: NotificationType? = NotificationType.SCAN_SUGGESTION) =
-            NotificationDispatch.pending(notificationId, deviceId, token, type)
+        var attempt = 0
+
+        fun dispatch(
+            notificationId: Long,
+            token: String,
+            deviceId: Long? = null,
+            type: NotificationType? = NotificationType.SCAN_SUGGESTION,
+            status: NotificationDispatchStatus = NotificationDispatchStatus.SENT,
+        ) = NotificationDispatch(
+            notificationId = notificationId,
+            attemptNo = ++attempt,
+            notificationDeviceId = deviceId,
+            notificationType = type,
+            expoToken = token,
+            ticketId = "t".takeIf { status == NotificationDispatchStatus.SENT },
+            dispatchStatus = status,
+        )
 
         given("알림 1건의 기기별 발송 추적") {
             `when`("기기 두 대로 발송 기록을 남기면") {
@@ -62,30 +77,59 @@ class NotificationDispatchJpaRepositoryTest : BehaviorSpec() {
                     val found = dispatchRepository.findByNotificationId(saved.id)
                     found shouldHaveSize 2
                     found.map { it.expoToken } shouldContainExactlyInAnyOrder listOf("ExponentPushToken[a]", "ExponentPushToken[b]")
-                    found.all { it.dispatchStatus == NotificationDispatchStatus.PENDING } shouldBe true
-                    found.all { it.ticketId == null } shouldBe true
+                    found.all { it.dispatchStatus == NotificationDispatchStatus.SENT } shouldBe true
+                }
+            }
+        }
+
+        given("발송 결과 기록 insertIgnore") {
+            `when`("같은 알림·시도 번호로 두 번 기록하면") {
+                clear()
+                val saved = notification()
+                fun record(ticket: String) = transactionTemplate.execute {
+                    dispatchRepository.insertIgnore(saved.id, 1, null, "SCAN_SUGGESTION", "ExponentPushToken[a]", "SENT", ticket, null, LocalDateTime.now())
+                }
+                val first = record("ticket-1")
+                val second = record("ticket-2")
+
+                then("첫 기록만 남고 두 번째는 0행이다") {
+                    first shouldBe 1
+                    second shouldBe 0
+                    val found = dispatchRepository.findByNotificationId(saved.id)
+                    found shouldHaveSize 1
+                    found.single().ticketId shouldBe "ticket-1"
+                    found.single().attemptNo shouldBe 1
+                }
+            }
+
+            `when`("시도 번호가 다르면") {
+                clear()
+                val saved = notification()
+                transactionTemplate.execute {
+                    dispatchRepository.insertIgnore(saved.id, 1, null, "SCAN_SUGGESTION", "ExponentPushToken[a]", "SENT", "t1", null, LocalDateTime.now())
+                    dispatchRepository.insertIgnore(saved.id, 2, null, "SCAN_SUGGESTION", "ExponentPushToken[a]", "FAILED", null, "Boom", LocalDateTime.now())
+                }
+
+                then("둘 다 기록된다") {
+                    dispatchRepository.findByNotificationId(saved.id).map { it.attemptNo }.sorted() shouldBe listOf(1, 2)
                 }
             }
         }
 
         given("발송 상태 전이") {
-            `when`("접수·배달 순서로 전이하면") {
+            `when`("접수된 발송이 배달되면") {
                 val d = dispatch(1L, "ExponentPushToken[a]")
-                d.markSent("ticket-1")
-                val afterSent = d.dispatchStatus
                 d.markDelivered()
 
-                then("PENDING → SENT → DELIVERED 로 옮겨 가고 접수 번호가 남는다") {
-                    afterSent shouldBe NotificationDispatchStatus.SENT
+                then("SENT → DELIVERED 로 옮겨 가고 접수 번호가 남는다") {
                     d.dispatchStatus shouldBe NotificationDispatchStatus.DELIVERED
-                    d.ticketId shouldBe "ticket-1"
+                    d.ticketId shouldBe "t"
                     d.error.shouldBeNull()
                 }
             }
 
             `when`("접수된 발송이 기기 미등록으로 실패하면") {
                 val d = dispatch(1L, "ExponentPushToken[a]")
-                d.markSent("ticket-2")
                 d.markFailed("DeviceNotRegistered")
 
                 then("FAILED 와 오류 사유가 남는다") {
@@ -94,8 +138,8 @@ class NotificationDispatchJpaRepositoryTest : BehaviorSpec() {
                 }
             }
 
-            `when`("접수 전에 배달 처리를 시도하면") {
-                val d = dispatch(1L, "ExponentPushToken[a]")
+            `when`("구버전이 남긴 PENDING 발송을 배달 처리하려 하면") {
+                val d = dispatch(1L, "ExponentPushToken[a]", status = NotificationDispatchStatus.PENDING)
 
                 then("허용되지 않는 전이라 예외를 던진다") {
                     shouldThrow<IllegalStateException> { d.markDelivered() }
@@ -109,7 +153,9 @@ class NotificationDispatchJpaRepositoryTest : BehaviorSpec() {
                 val saved = notification()
                 val now = LocalDateTime.of(2026, 9, 15, 12, 0)
                 fun sentAt(createdAt: LocalDateTime, type: NotificationType? = NotificationType.SCAN_SUGGESTION, sent: Boolean = true): Long {
-                    val d = dispatchRepository.save(dispatch(saved.id, "ExponentPushToken[x]", type = type).apply { if (sent) markSent("t") })
+                    val d = dispatchRepository.save(
+                        dispatch(saved.id, "ExponentPushToken[x]", type = type, status = if (sent) NotificationDispatchStatus.SENT else NotificationDispatchStatus.PENDING),
+                    )
                     jdbcTemplate.update("UPDATE notification_dispatch SET created_at = ? WHERE id = ?", createdAt, d.id)
                     return d.id
                 }
@@ -140,15 +186,15 @@ class NotificationDispatchJpaRepositoryTest : BehaviorSpec() {
                 clear()
                 val saved = notification()
                 val cutoff = LocalDateTime.of(2026, 9, 20, 0, 0)
-                fun at(createdAt: LocalDateTime, prepare: NotificationDispatch.() -> Unit): Long {
-                    val d = dispatchRepository.save(dispatch(saved.id, "ExponentPushToken[x]").apply(prepare))
+                fun at(createdAt: LocalDateTime, status: NotificationDispatchStatus): Long {
+                    val d = dispatchRepository.save(dispatch(saved.id, "ExponentPushToken[x]", status = status))
                     jdbcTemplate.update("UPDATE notification_dispatch SET created_at = ? WHERE id = ?", createdAt, d.id)
                     return d.id
                 }
-                val staleSent = at(cutoff.minusSeconds(1)) { markSent("t") }
-                val freshSent = at(cutoff) { markSent("t") }
-                val stalePending = at(cutoff.minusDays(1)) { }
-                val staleDelivered = at(cutoff.minusDays(1)) { markSent("t"); markDelivered() }
+                val staleSent = at(cutoff.minusSeconds(1), NotificationDispatchStatus.SENT)
+                val freshSent = at(cutoff, NotificationDispatchStatus.SENT)
+                val stalePending = at(cutoff.minusDays(1), NotificationDispatchStatus.PENDING)
+                val staleDelivered = at(cutoff.minusDays(1), NotificationDispatchStatus.DELIVERED)
 
                 val closed = transactionTemplate.execute { dispatchRepository.failSentBefore(cutoff, "ReceiptUnconfirmed") }
 

@@ -27,6 +27,7 @@ class ReviewReminderPushWriter(
                     listOf(order.memberId),
                     data = mapOf(Notification.DATA_ORDER_ID to order.id),
                     ttlSeconds = ttlSeconds,
+                    dedupKey = "REVIEW_REMINDER:${order.id}",
                 ),
             )
             sent += result.sent

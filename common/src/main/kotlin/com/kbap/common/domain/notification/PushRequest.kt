@@ -2,6 +2,8 @@ package com.kbap.common.domain.notification
 
 import com.kbap.common.domain.LanguageCode
 import com.kbap.common.domain.notification.model.MealSlot
+import com.kbap.common.domain.notification.model.Notification
+import com.kbap.common.domain.notification.model.NotificationDevice
 import com.kbap.common.domain.notification.model.NotificationType
 
 data class PushRequest(
@@ -13,6 +15,7 @@ data class PushRequest(
     val ttlSeconds: Int? = null,
     val mealSlot: MealSlot? = null,
     val guestInstallationIds: Collection<String> = emptyList(),
+    val dedupKey: String? = null,
 )
 
 data class PushContent(
@@ -27,19 +30,48 @@ data class PushEnvelope(
     val data: Map<String, Any>,
     val channelId: String,
     val ttlSeconds: Int? = null,
+    val collapseId: String? = null,
+) {
+    companion object {
+        fun of(notification: Notification, device: NotificationDevice, ttlSeconds: Int?) =
+            PushEnvelope(
+                device.expoToken,
+                notification.title,
+                notification.body,
+                notification.data.orEmpty(),
+                notification.type.channelId,
+                ttlSeconds,
+                notification.id.toString(),
+            )
+    }
+}
+
+data class PushTarget(
+    val notificationId: Long,
+    val deviceId: Long?,
+    val type: NotificationType,
+    val attemptNo: Int = 1,
 )
 
 data class PreparedPush(
     val messages: List<PushEnvelope>,
-    val dispatchIds: List<Long>,
+    val targets: List<PushTarget>,
 ) {
+    val notificationIds: List<Long> get() = targets.map { it.notificationId }
+
     fun isEmpty(): Boolean = messages.isEmpty()
+
+    fun only(notificationIds: Set<Long>): PreparedPush {
+        val kept = targets.indices.filter { targets[it].notificationId in notificationIds }
+        return PreparedPush(kept.map { messages[it] }, kept.map { targets[it] })
+    }
 }
 
 data class PushOutcome(
     val ok: Boolean,
     val ticketId: String?,
     val error: String?,
+    val retryable: Boolean = false,
 )
 
 data class PushDispatchResult(

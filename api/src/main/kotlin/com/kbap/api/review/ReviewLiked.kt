@@ -5,4 +5,5 @@ data class ReviewLiked(
     val authorMemberId: Long,
     val foodId: Long?,
     val processedFoodId: Long? = null,
+    val likerMemberId: Long,
 )

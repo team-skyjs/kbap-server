@@ -12,10 +12,18 @@ object ScanSuggestionSendWindow {
 
     private val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
 
-    fun startOfCurrentSlot(clock: Clock): LocalDateTime {
+    fun startOfCurrentSlot(clock: Clock): LocalDateTime =
+        currentSlotStart(clock).withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime()
+
+    fun currentSlotKey(clock: Clock): String {
+        val start = currentSlotStart(clock)
+        val slot = MealSlot.entries.single { it.startTime == start.toLocalTime() }
+        return "${start.toLocalDate()}:$slot"
+    }
+
+    private fun currentSlotStart(clock: Clock): ZonedDateTime {
         val now = ZonedDateTime.now(clock.withZone(SEOUL))
         val today = MealSlot.entries.lastOrNull { !now.toLocalTime().isBefore(it.startTime) }
-        val slotStart = today?.let { now.with(it.startTime) } ?: now.minusDays(1).with(MealSlot.entries.last().startTime)
-        return slotStart.withZoneSameInstant(ZoneId.systemDefault()).toLocalDateTime()
+        return today?.let { now.with(it.startTime) } ?: now.minusDays(1).with(MealSlot.entries.last().startTime)
     }
 }

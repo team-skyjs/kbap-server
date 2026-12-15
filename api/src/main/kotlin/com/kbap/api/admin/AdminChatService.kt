@@ -81,13 +81,13 @@ class AdminChatService(
     fun reply(conversationId: Long, adminAccountId: Long, content: String?): ChatMessageView {
         val body = content?.trim().orEmpty()
         if (body.isEmpty() || body.length > ChatMessage.MAX_CONTENT_LENGTH) throw BusinessException(ErrorCode.FEEDBACK_CONTENT_INVALID)
-        val (message, conversation) = transaction.execute {
+        val message = transaction.execute {
             val conversation = conversations.findByIdForUpdate(conversationId) ?: throw BusinessException(ErrorCode.CHAT_CONVERSATION_NOT_FOUND)
             val message = messages.saveAndFlush(ChatMessage.fromOperator(conversation.id, adminAccountId, body))
             conversation.recordOperatorMessage(message)
-            message to conversation
+            eventPublisher.publishEvent(ChatOperatorMessageSent(conversation.id, message.id, conversation.memberId, conversation.guestInstallationId, message.content))
+            message
         }!!
-        eventPublisher.publishEvent(ChatOperatorMessageSent(conversation.id, message.id, conversation.memberId, conversation.guestInstallationId, message.content))
         return views.of(message)
     }
 

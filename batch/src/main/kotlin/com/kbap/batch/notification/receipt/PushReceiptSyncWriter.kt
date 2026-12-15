@@ -51,8 +51,8 @@ class PushReceiptSyncWriter(
 
     private fun resend(prepared: PreparedPush) {
         if (prepared.isEmpty()) return
-        val tickets = pushClient.send(prepared.messages.map { PushMessage(it.to, it.title, it.body, it.data, channelId = it.channelId, ttlSeconds = it.ttlSeconds) })
-        dispatchService.record(prepared, tickets.map { PushOutcome(it.ok, it.id, it.error) })
+        val tickets = pushClient.send(prepared.messages.map { PushMessage(it.to, it.title, it.body, it.data, channelId = it.channelId, ttlSeconds = it.ttlSeconds, collapseId = it.collapseId) })
+        dispatchService.record(prepared, tickets.map { PushOutcome(it.ok, it.id, it.error, it.retryable) })
     }
 
     companion object {

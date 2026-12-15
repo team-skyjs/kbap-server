@@ -5,13 +5,19 @@ import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
+import jakarta.persistence.Index
 import jakarta.persistence.Table
+import jakarta.persistence.UniqueConstraint
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
 import java.time.LocalDateTime
 
 @Entity
-@Table(name = "notification")
+@Table(
+    name = "notification",
+    uniqueConstraints = [UniqueConstraint(name = "uk_notification_dedup", columnNames = ["dedup_key", "installation_id"])],
+    indexes = [Index(name = "idx_notification_created_at", columnList = "created_at")],
+)
 class Notification(
     @Column(name = "member_id")
     var memberId: Long? = null,
@@ -32,6 +38,9 @@ class Notification(
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "data")
     var data: Map<String, Any>? = null,
+
+    @Column(name = "dedup_key", length = 100)
+    var dedupKey: String? = null,
 
     @Column(name = "read_at")
     var readAt: LocalDateTime? = null,

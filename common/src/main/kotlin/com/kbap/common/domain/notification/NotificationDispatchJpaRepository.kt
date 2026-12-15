@@ -14,6 +14,30 @@ interface NotificationDispatchJpaRepository : JpaRepository<NotificationDispatch
 
     fun findByNotificationIdIn(notificationIds: Collection<Long>): List<NotificationDispatch>
 
+    @Query("select d.notificationId from NotificationDispatch d where d.notificationId in :notificationIds")
+    fun findDispatchedNotificationIds(@Param("notificationIds") notificationIds: Collection<Long>): List<Long>
+
+    @Modifying
+    @Query(
+        value = """
+            INSERT IGNORE INTO notification_dispatch
+                (notification_id, attempt_no, notification_device_id, notification_type, expo_token, ticket_id, dispatch_status, error, created_at, updated_at)
+            VALUES (:notificationId, :attemptNo, :deviceId, :type, :expoToken, :ticketId, :dispatchStatus, :error, :now, :now)
+        """,
+        nativeQuery = true,
+    )
+    fun insertIgnore(
+        @Param("notificationId") notificationId: Long,
+        @Param("attemptNo") attemptNo: Int,
+        @Param("deviceId") deviceId: Long?,
+        @Param("type") type: String,
+        @Param("expoToken") expoToken: String,
+        @Param("dispatchStatus") dispatchStatus: String,
+        @Param("ticketId") ticketId: String?,
+        @Param("error") error: String?,
+        @Param("now") now: LocalDateTime,
+    ): Int
+
     @Query(
         """
         select d from NotificationDispatch d

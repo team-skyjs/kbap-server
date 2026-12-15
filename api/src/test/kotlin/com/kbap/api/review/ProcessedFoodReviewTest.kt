@@ -7,6 +7,8 @@ import com.kbap.api.TestTables
 import com.kbap.api.admin.AdminMemberQueryService
 import com.kbap.api.notification.HelpfulPushListener
 import com.kbap.common.domain.notification.PushDispatchResult
+import com.kbap.common.domain.notification.PreparedPush
+import com.kbap.common.port.push.PushHandler
 import com.kbap.common.domain.notification.PushRequest
 import com.kbap.common.domain.processedfood.ProcessedFoodProductJpaRepository
 import com.kbap.common.domain.food.FoodJpaRepository
@@ -344,12 +346,23 @@ class ProcessedFoodReviewTest : BehaviorSpec() {
             `when`("다른 회원이 가공식품 리뷰에 좋아요를 누르면") {
                 then("도움돼요 알림이 작성자에게 제품명으로 간다") {
                     val sent = mutableListOf<PushRequest>()
-                    val listener = HelpfulPushListener({ sent += it; PushDispatchResult(1, 0) }, foods, processedFoodRepository)
+                    val handler = object : PushHandler {
+                        override fun send(request: PushRequest) = PushDispatchResult(0, 0)
+
+                        override fun prepare(request: PushRequest): PreparedPush {
+                            sent += request
+                            return PreparedPush(emptyList(), emptyList())
+                        }
+
+                        override fun deliver(prepared: PreparedPush) = PushDispatchResult(0, 0)
+                    }
+                    val listener = HelpfulPushListener(handler, foods, processedFoodRepository) {}
                     val author = member("pfr-like")
                     val productId = product("좋아요과자")
-                    listener.handle(ReviewLiked(77, author.id, null, productId))
+                    listener.handle(ReviewLiked(77, author.id, null, productId, likerMemberId = 1L))
                     sent.single().memberIds shouldBe listOf(author.id)
                     sent.single().argsByLang.values.map { it["food"] }.toSet() shouldBe setOf("좋아요과자")
+                    sent.single().dedupKey shouldBe "HELPFUL:77:1"
                 }
             }
             `when`("어드민이 회원 리뷰 목록을 보면") {

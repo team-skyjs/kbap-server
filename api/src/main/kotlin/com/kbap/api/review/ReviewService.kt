@@ -281,7 +281,7 @@ class ReviewService(
         reviewLikeRepository.upsertActive(reviewId = reviewId, memberId = memberId, now = now)
         val isNewLike = existingLike?.countsAsNewLikeAt(now) ?: true
         if (isNewLike && !review.isOwnedBy(memberId)) {
-            eventPublisher.publishEvent(ReviewLiked(review.id, review.memberId, review.foodId, review.processedFoodId))
+            eventPublisher.publishEvent(ReviewLiked(review.id, review.memberId, review.foodId, review.processedFoodId, memberId))
         }
     }
 

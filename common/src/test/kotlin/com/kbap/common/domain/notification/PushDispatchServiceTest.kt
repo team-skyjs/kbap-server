@@ -13,6 +13,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.extensions.spring.SpringExtension
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.ints.shouldBeInRange
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -21,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.context.annotation.Import
 import org.springframework.jdbc.core.JdbcTemplate
+import java.time.Duration
 import java.time.LocalDateTime
 
 @SpringBootTest
@@ -107,8 +109,9 @@ class PushDispatchServiceTest : BehaviorSpec() {
                     PushRequest(NotificationType.HELPFUL, listOf(1L), args = helpfulArgs, data = mapOf("foodId" to "7")),
                 )
 
-                then("발송 이력에 알림 유형이 기록된다") {
-                    dispatchRepository.findAllById(prepared.dispatchIds).map { it.notificationType }.toSet() shouldBe setOf(NotificationType.HELPFUL)
+                then("발송 대상에 알림 유형이 실리고 발송 이력은 아직 만들지 않는다") {
+                    prepared.targets.map { it.type }.toSet() shouldBe setOf(NotificationType.HELPFUL)
+                    dispatchRepository.findAll() shouldHaveSize 0
                 }
 
                 then("기기마다 자기 언어로 렌더한 알림함 행이 하나씩 생기고 data 에 type·foodId·notificationId 가 들어간다") {
@@ -125,21 +128,18 @@ class PushDispatchServiceTest : BehaviorSpec() {
                     }
                 }
 
-                then("기기마다 PENDING dispatch 와 봉투가 같은 순서로 만들어지고 봉투 data 는 그 기기의 알림함 행을 가리킨다") {
-                    val dispatches = dispatchRepository.findAll().sortedBy { it.id }
-                    dispatches shouldHaveSize 2
-                    dispatches.all { it.dispatchStatus == NotificationDispatchStatus.PENDING } shouldBe true
-                    dispatches.map { it.notificationDeviceId }.toSet() shouldBe setOf(ko.id, ja.id)
-
+                then("기기마다 발송 대상과 봉투가 같은 순서로 만들어지고 봉투는 그 기기의 알림함 행을 가리킨다") {
                     prepared.messages shouldHaveSize 2
-                    prepared.dispatchIds shouldBe dispatches.map { it.id }
+                    prepared.targets.map { it.deviceId }.toSet() shouldBe setOf(ko.id, ja.id)
+                    val devices = listOf(ko, ja).associateBy { it.id }
                     val notifications = notificationRepository.findAll().associateBy { it.id }
-                    prepared.messages.zip(prepared.dispatchIds).forEach { (m, id) ->
-                        val dispatch = dispatches.first { it.id == id }
-                        dispatch.expoToken shouldBe m.to
-                        val notification = notifications.getValue(dispatch.notificationId)
+                    prepared.messages.zip(prepared.targets).forEach { (m, target) ->
+                        devices.getValue(target.deviceId!!).expoToken shouldBe m.to
+                        val notification = notifications.getValue(target.notificationId)
                         (m.data["notificationId"] as Number).toLong() shouldBe notification.id
+                        m.collapseId shouldBe notification.id.toString()
                         m.title shouldBe notification.title
+                        target.attemptNo shouldBe 1
                     }
                 }
             }
@@ -173,6 +173,44 @@ class PushDispatchServiceTest : BehaviorSpec() {
                 then("알림함 행이 기기마다 하나씩 생긴다") {
                     notificationRepository.findAll().map { it.memberId }.toSet() shouldBe setOf(3L, 4L)
                     prepared.messages shouldHaveSize 2
+                }
+            }
+        }
+
+        given("prepare 중복 제거") {
+            `when`("같은 dedupKey 로 두 번 준비하면") {
+                clear()
+                val ko = device(30L, "ko", newer)
+                activityOn(30L)
+                val request = PushRequest(NotificationType.HELPFUL, listOf(30L), args = helpfulArgs, dedupKey = "HELPFUL:1:2")
+
+                val first = service.prepare(request)
+                val second = service.prepare(request)
+
+                then("알림함 행은 1건만 생기고 두 번째 준비는 빈 결과다") {
+                    first.messages shouldHaveSize 1
+                    second.isEmpty() shouldBe true
+                    val notification = notificationRepository.findAll().single()
+                    notification.dedupKey shouldBe "HELPFUL:1:2"
+                    notification.installationId shouldBe ko.installationId
+                    (notification.data!!["notificationId"] as Number).toLong() shouldBe notification.id
+                    first.targets.single().notificationId shouldBe notification.id
+                }
+            }
+
+            `when`("같은 dedupKey 의 알림이 발송 실패로 소프트 삭제된 뒤 다시 준비하면") {
+                clear()
+                device(31L, "ko", newer)
+                activityOn(31L)
+                val request = PushRequest(NotificationType.HELPFUL, listOf(31L), args = helpfulArgs, dedupKey = "HELPFUL:3:4")
+                val first = service.prepare(request)
+                service.record(first, listOf(PushOutcome(false, null, "InvalidCredentials")))
+
+                val again = service.prepare(request)
+
+                then("새 알림을 만들지 않는다") {
+                    again.isEmpty() shouldBe true
+                    jdbcTemplate.queryForObject("SELECT COUNT(*) FROM notification WHERE dedup_key = 'HELPFUL:3:4'", Long::class.java) shouldBe 1L
                 }
             }
         }
@@ -250,6 +288,55 @@ class PushDispatchServiceTest : BehaviorSpec() {
             }
         }
 
+        given("prepareRedelivery") {
+            `when`("발송 이력 없는 알림이 기한 안·기한 밖·대상 무효로 섞여 있으면") {
+                clear()
+                val now = LocalDateTime.now()
+                device(40L, "ko", newer)
+                device(41L, "ko", newer)
+                newsConsent(40L)
+                newsOn(40L)
+                newsConsent(41L)
+                newsOn(41L)
+                fun prepared(memberId: Long, createdAt: LocalDateTime): Long {
+                    val id = service.prepare(PushRequest(NotificationType.NEWS, listOf(memberId), args = mapOf("title" to "t", "body" to "b")))
+                        .notificationIds.single()
+                    jdbcTemplate.update("UPDATE notification SET created_at = ? WHERE id = ?", createdAt, id)
+                    return id
+                }
+                val due = prepared(40L, now.minusMinutes(3))
+                val tooFresh = prepared(40L, now.minusMinutes(1))
+                val expired = prepared(40L, now.minusHours(3))
+                val invalidTarget = prepared(41L, now.minusMinutes(5))
+                settingRepository.findByMemberId(41L).forEach { settingRepository.save(it.apply { updateNews(false) }) }
+                val dispatched = prepared(40L, now.minusMinutes(10))
+                service.record(
+                    PreparedPush(
+                        listOf(PushEnvelope("x", "t", "b", emptyMap(), "news")),
+                        listOf(PushTarget(dispatched, null, NotificationType.NEWS)),
+                    ),
+                    listOf(PushOutcome(true, "t", null)),
+                )
+
+                val batch = service.prepareRedelivery(now, Duration.ofMinutes(2), Duration.ofHours(2), Duration.ofHours(24), 0L, 100)
+
+                then("기한 안의 유효한 알림만 같은 알림 id 로 다시 보낼 준비를 한다") {
+                    batch.prepared.notificationIds shouldBe listOf(due)
+                    batch.prepared.messages.single().collapseId shouldBe due.toString()
+                    batch.prepared.messages.single().ttlSeconds!! shouldBeInRange 6900..7020
+                    batch.lastNotificationId shouldBe invalidTarget
+                }
+
+                then("기한이 지났거나 대상이 무효인 알림은 소프트 삭제해 종결한다") {
+                    batch.expired shouldBe 2
+                    notificationRepository.findById(expired).isPresent shouldBe false
+                    notificationRepository.findById(invalidTarget).isPresent shouldBe false
+                    notificationRepository.findById(tooFresh).isPresent shouldBe true
+                    notificationRepository.findById(due).isPresent shouldBe true
+                }
+            }
+        }
+
         given("record") {
             `when`("ok 와 error 결과를 반영하면") {
                 clear()
@@ -264,19 +351,25 @@ class PushDispatchServiceTest : BehaviorSpec() {
                     listOf(PushOutcome(true, "t1", null), PushOutcome(false, null, "Boom")),
                 )
 
-                then("SENT+ticketId / FAILED+error 로 전이되고 집계를 돌려준다") {
+                fun dispatchOf(index: Int) = dispatchRepository.findByNotificationId(prepared.notificationIds[index]).single()
+
+                then("SENT+ticketId / FAILED+error 행이 시도 번호 1로 기록되고 집계를 돌려준다") {
                     result shouldBe PushDispatchResult(sent = 1, failed = 1)
-                    val first = dispatchRepository.findById(prepared.dispatchIds[0]).get()
+                    val first = dispatchOf(0)
                     first.dispatchStatus shouldBe NotificationDispatchStatus.SENT
                     first.ticketId shouldBe "t1"
-                    val second = dispatchRepository.findById(prepared.dispatchIds[1]).get()
+                    first.attemptNo shouldBe 1
+                    first.expoToken shouldBe prepared.messages[0].to
+                    first.notificationDeviceId shouldBe prepared.targets[0].deviceId
+                    first.notificationType shouldBe NotificationType.NEWS
+                    val second = dispatchOf(1)
                     second.dispatchStatus shouldBe NotificationDispatchStatus.FAILED
                     second.error!! shouldContain "Boom"
                 }
 
                 then("실패한 건의 알림함 행은 소프트 삭제되고 성공한 건만 남는다") {
-                    val sentDispatch = dispatchRepository.findById(prepared.dispatchIds[0]).get()
-                    val failedDispatch = dispatchRepository.findById(prepared.dispatchIds[1]).get()
+                    val sentDispatch = dispatchOf(0)
+                    val failedDispatch = dispatchOf(1)
                     notificationRepository.findById(sentDispatch.notificationId).isPresent shouldBe true
                     notificationRepository.findById(failedDispatch.notificationId).isPresent shouldBe false
                     jdbcTemplate.queryForObject(
@@ -297,14 +390,48 @@ class PushDispatchServiceTest : BehaviorSpec() {
                 service.record(prepared, listOf(PushOutcome(false, null, "DeviceNotRegistered")))
 
                 then("발송 이력에 사유만 남기고 기기 토큰은 건드리지 않는다") {
-                    val dispatch = dispatchRepository.findById(prepared.dispatchIds.single()).get()
+                    val dispatch = dispatchRepository.findByNotificationId(prepared.notificationIds.single()).single()
                     dispatch.dispatchStatus shouldBe NotificationDispatchStatus.FAILED
                     dispatch.error shouldBe "DeviceNotRegistered"
                     deviceRepository.findById(device.id).get().tokenInvalidAt.shouldBeNull()
                 }
             }
 
-            `when`("결과 개수가 dispatch 개수와 다르면") {
+            `when`("전송 결과를 알 수 없는(retryable) 결과를 반영하면") {
+                clear()
+                device(20L, "ko", newer)
+                newsConsent(20L)
+                newsOn(20L)
+                val prepared = service.prepare(PushRequest(NotificationType.NEWS, listOf(20L), args = mapOf("title" to "t", "body" to "b")))
+
+                val result = service.record(prepared, listOf(PushOutcome(false, null, "ResourceAccessException: timeout", retryable = true)))
+
+                then("발송 이력을 남기지 않고 알림함 행도 지우지 않는다") {
+                    result shouldBe PushDispatchResult(sent = 0, failed = 0)
+                    dispatchRepository.findAll() shouldHaveSize 0
+                    notificationRepository.findById(prepared.notificationIds.single()).isPresent shouldBe true
+                }
+            }
+
+            `when`("같은 발송 대상의 결과를 두 번 기록하면") {
+                clear()
+                device(21L, "ko", newer)
+                newsConsent(21L)
+                newsOn(21L)
+                val prepared = service.prepare(PushRequest(NotificationType.NEWS, listOf(21L), args = mapOf("title" to "t", "body" to "b")))
+
+                service.record(prepared, listOf(PushOutcome(true, "first", null)))
+                service.record(prepared, listOf(PushOutcome(false, null, "Late")))
+
+                then("발송 이력은 처음 기록 1건만 남고 알림함 행도 지우지 않는다") {
+                    val dispatches = dispatchRepository.findByNotificationId(prepared.notificationIds.single())
+                    dispatches shouldHaveSize 1
+                    dispatches.single().ticketId shouldBe "first"
+                    notificationRepository.findById(prepared.notificationIds.single()).isPresent shouldBe true
+                }
+            }
+
+            `when`("결과 개수가 발송 대상 수와 다르면") {
                 clear()
                 device(7L, "ko", newer)
                 newsConsent(7L)
