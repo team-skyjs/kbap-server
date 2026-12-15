@@ -1,4 +1,4 @@
-package com.kbap.batch.notification.redelivery
+package com.kbap.batch.notification.recovery
 
 import com.kbap.batch.notification.nowInJvmZone
 import com.kbap.batch.util.JobNameMdcListener
@@ -19,18 +19,18 @@ import java.time.Clock
 import java.time.Duration
 
 @Configuration
-class UnsentPushRedeliveryBatchConfig(
-    @Value("\${kbap.batch.push-redelivery.min-age:2m}") private val minAge: Duration,
-    @Value("\${kbap.batch.push-redelivery.expire-after:2h}") private val expireAfter: Duration,
-    @Value("\${kbap.batch.push-redelivery.lookback:24h}") private val lookback: Duration,
-    @Value("\${kbap.batch.push-redelivery.page-size:100}") private val pageSize: Int,
+class PushSendRecoveryBatchConfig(
+    @Value("\${kbap.batch.push-send-recovery.min-age:2m}") private val minAge: Duration,
+    @Value("\${kbap.batch.push-send-recovery.expire-after:2h}") private val expireAfter: Duration,
+    @Value("\${kbap.batch.push-send-recovery.lookback:24h}") private val lookback: Duration,
+    @Value("\${kbap.batch.push-send-recovery.page-size:100}") private val pageSize: Int,
     private val jobRepository: JobRepository,
     private val dispatchService: PushDispatchService,
     private val handler: PushHandler,
     private val jobNameMdcListener: JobNameMdcListener,
 ) {
     @Bean
-    fun unsentPushRedeliveryJob(clock: Clock): Job {
+    fun pushSendRecoveryJob(clock: Clock): Job {
         val step = StepBuilder("${JOB_NAME}Step", jobRepository)
             .tasklet({ contribution, _ ->
                 val now = clock.nowInJvmZone()
@@ -39,7 +39,7 @@ class UnsentPushRedeliveryBatchConfig(
                 var failed = 0
                 var expired = 0
                 while (true) {
-                    val page = dispatchService.prepareRedelivery(now, minAge, expireAfter, lookback, cursor, pageSize)
+                    val page = dispatchService.prepareRecovery(now, minAge, expireAfter, lookback, cursor, pageSize)
                     cursor = page.lastNotificationId ?: break
                     expired += page.expired
                     val result = handler.deliver(page.prepared)
@@ -47,7 +47,7 @@ class UnsentPushRedeliveryBatchConfig(
                     failed += result.failed
                 }
                 contribution.incrementWriteCount(sent.toLong())
-                logger.info("미발송 푸시 재발송 sent={} failed={} expired={}", sent, failed, expired)
+                logger.info("푸시 발송 복구 sent={} failed={} expired={}", sent, failed, expired)
                 RepeatStatus.FINISHED
             }, ResourcelessTransactionManager())
             .build()
@@ -59,9 +59,9 @@ class UnsentPushRedeliveryBatchConfig(
     }
 
     companion object {
-        const val JOB_NAME = "unsentPushRedeliveryJob"
+        const val JOB_NAME = "pushSendRecoveryJob"
         const val EVERY_5_MINUTES = "0 */5 * * * *"
 
-        private val logger = LoggerFactory.getLogger(UnsentPushRedeliveryBatchConfig::class.java)
+        private val logger = LoggerFactory.getLogger(PushSendRecoveryBatchConfig::class.java)
     }
 }

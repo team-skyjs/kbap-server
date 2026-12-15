@@ -1,4 +1,4 @@
-package com.kbap.batch.notification.redelivery
+package com.kbap.batch.notification.recovery
 
 import com.kbap.batch.BatchIntegrationTest
 import com.kbap.batch.notification.FakePushClient
@@ -32,7 +32,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 
 @BatchIntegrationTest
-class UnsentPushRedeliveryJobTest : BehaviorSpec() {
+class PushSendRecoveryJobTest : BehaviorSpec() {
     override fun extensions() = listOf(SpringExtension)
 
     @Autowired
@@ -82,7 +82,7 @@ class UnsentPushRedeliveryJobTest : BehaviorSpec() {
     }
 
     private fun activityMember(memberId: Long): NotificationDevice {
-        val id = "redelivery-${++seq}"
+        val id = "recovery-${++seq}"
         val device = deviceRepository.save(NotificationDevice.register(id, "ExponentPushToken[$id]", DevicePlatform.ANDROID, "ko", memberId))
         settingRepository.save(NotificationSetting(memberId = memberId, installationId = id, activity = true))
         return device
@@ -95,7 +95,7 @@ class UnsentPushRedeliveryJobTest : BehaviorSpec() {
     }
 
     private fun run(): JobExecution {
-        val started = launcher.launch(UnsentPushRedeliveryBatchConfig.JOB_NAME).shouldBeInstanceOf<BatchJobLaunchResult.Started>()
+        val started = launcher.launch(PushSendRecoveryBatchConfig.JOB_NAME).shouldBeInstanceOf<BatchJobLaunchResult.Started>()
         repeat(200) {
             val execution = launcher.getExecution(started.execution.id)!!
             if (!execution.isRunning) return execution
@@ -105,7 +105,7 @@ class UnsentPushRedeliveryJobTest : BehaviorSpec() {
     }
 
     init {
-        given("미발송 푸시 재발송 잡") {
+        given("푸시 발송 복구 잡") {
             `when`("발송 이력 없이 3분 지난 알림이 있으면") {
                 clear()
                 val device = activityMember(501L)

@@ -93,7 +93,7 @@ class PushDispatchService(
     }
 
     @Transactional
-    fun prepareRedelivery(now: LocalDateTime, minAge: Duration, expireAfter: Duration, lookback: Duration, afterId: Long, limit: Int): RedeliveryBatch {
+    fun prepareRecovery(now: LocalDateTime, minAge: Duration, expireAfter: Duration, lookback: Duration, afterId: Long, limit: Int): RecoveryBatch {
         val notifications = notificationRepository.findUndispatched(now - lookback, now - minAge, afterId, Limit.of(limit))
         val lastAttempts = dispatchRepository.findByNotificationIdIn(notifications.map { it.id })
             .groupBy({ it.notificationId }, { it.attemptNo })
@@ -112,7 +112,7 @@ class PushDispatchService(
             messages += PushEnvelope.of(notification, device, notification.remainingTtlSeconds(now, notification.createdAt + expireAfter))
             targets += PushTarget(notification.id, device.id, notification.type, (lastAttempts[notification.id]?.max() ?: 0) + 1)
         }
-        return RedeliveryBatch(PreparedPush(messages, targets), expired, notifications.lastOrNull()?.id)
+        return RecoveryBatch(PreparedPush(messages, targets), expired, notifications.lastOrNull()?.id)
     }
 
     companion object {
@@ -125,7 +125,7 @@ class PushDispatchService(
     }
 }
 
-data class RedeliveryBatch(
+data class RecoveryBatch(
     val prepared: PreparedPush,
     val expired: Int,
     val lastNotificationId: Long?,

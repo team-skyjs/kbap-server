@@ -288,7 +288,7 @@ class PushDispatchServiceTest : BehaviorSpec() {
             }
         }
 
-        given("prepareRedelivery") {
+        given("prepareRecovery") {
             `when`("발송 이력 없는 알림이 기한 안·기한 밖·대상 무효로 섞여 있으면") {
                 clear()
                 val now = LocalDateTime.now()
@@ -318,7 +318,7 @@ class PushDispatchServiceTest : BehaviorSpec() {
                     listOf(PushOutcome(true, "t", null)),
                 )
 
-                val batch = service.prepareRedelivery(now, Duration.ofMinutes(2), Duration.ofHours(2), Duration.ofHours(24), 0L, 100)
+                val batch = service.prepareRecovery(now, Duration.ofMinutes(2), Duration.ofHours(2), Duration.ofHours(24), 0L, 100)
 
                 then("기한 안의 유효한 알림만 같은 알림 id 로 다시 보낼 준비를 한다") {
                     batch.prepared.notificationIds shouldBe listOf(due)
@@ -357,7 +357,7 @@ class PushDispatchServiceTest : BehaviorSpec() {
                 val pastTtl = prepared(60, now.minusMinutes(5))
                 jdbcTemplate.update("UPDATE notification SET expires_at = ? WHERE id = ?", now.minusSeconds(1), pastTtl)
 
-                val batch = service.prepareRedelivery(now, Duration.ofMinutes(2), Duration.ofHours(2), Duration.ofHours(24), 0L, 100)
+                val batch = service.prepareRecovery(now, Duration.ofMinutes(2), Duration.ofHours(2), Duration.ofHours(24), 0L, 100)
                 val byId = batch.prepared.targets.zip(batch.prepared.messages).associateBy { it.first.notificationId }
 
                 then("FAILED 행만 남은 알림은 다음 시도 번호로 다시 보낸다") {
