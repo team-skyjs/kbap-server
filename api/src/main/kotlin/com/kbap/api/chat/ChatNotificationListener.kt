@@ -1,5 +1,6 @@
 package com.kbap.api.chat
 
+import com.kbap.api.notification.PushDeliveryRequested
 import com.kbap.common.domain.member.MemberJpaRepository
 import com.kbap.common.domain.notification.PushRequest
 import com.kbap.common.domain.notification.model.NotificationType
@@ -7,6 +8,8 @@ import com.kbap.common.port.alert.OperatorAlertSender
 import com.kbap.common.port.push.PushHandler
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.ApplicationEventPublisher
+import org.springframework.context.event.EventListener
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.scheduling.annotation.Async
 import org.springframework.stereotype.Component
@@ -20,27 +23,24 @@ class ChatNotificationListener(
     private val alertSender: OperatorAlertSender,
     private val members: MemberJpaRepository,
     private val redis: StringRedisTemplate,
+    private val eventPublisher: ApplicationEventPublisher,
     @Value("\${kbap.chat.admin-base-url:}") private val adminBaseUrl: String,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    @Async
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    @EventListener
     fun onOperatorMessage(event: ChatOperatorMessageSent) {
-        try {
-            val result = pushHandler.send(
-                PushRequest(
-                    type = NotificationType.OPERATOR_CHAT,
-                    memberIds = listOfNotNull(event.memberId),
-                    guestInstallationIds = listOfNotNull(event.guestInstallationId),
-                    args = mapOf("message" to event.content.take(PUSH_PREVIEW_LENGTH)),
-                    data = mapOf("conversationId" to event.conversationId),
-                ),
-            )
-            log.info("운영진 채팅 푸시 conversationId={} sent={} failed={}", event.conversationId, result.sent, result.failed)
-        } catch (e: Exception) {
-            log.error("운영진 채팅 푸시 실패 conversationId={}", event.conversationId, e)
-        }
+        val prepared = pushHandler.prepare(
+            PushRequest(
+                type = NotificationType.OPERATOR_CHAT,
+                memberIds = listOfNotNull(event.memberId),
+                guestInstallationIds = listOfNotNull(event.guestInstallationId),
+                args = mapOf("message" to event.content.take(PUSH_PREVIEW_LENGTH)),
+                data = mapOf("conversationId" to event.conversationId),
+                dedupKey = "OPERATOR_CHAT:${event.messageId}",
+            ),
+        )
+        if (!prepared.isEmpty()) eventPublisher.publishEvent(PushDeliveryRequested(prepared))
     }
 
     @Async

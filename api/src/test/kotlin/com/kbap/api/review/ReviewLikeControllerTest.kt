@@ -315,6 +315,7 @@ class ReviewLikeControllerTest : BehaviorSpec() {
                     message.data["type"] shouldBe "HELPFUL"
                     message.data["reviewId"] shouldBe reviewId
                     message.data["notificationId"].shouldNotBeNull()
+                    message.collapseId shouldBe message.data["notificationId"].toString()
                     message.body shouldContain "좋아요테스트음식9000"
                     helpfulRows(author) shouldBe 1
                     dispatchStatuses(author) shouldBe listOf("SENT")
@@ -434,7 +435,7 @@ class ReviewLikeControllerTest : BehaviorSpec() {
                 val reviewId = seedReview(authorMemberId = author)
                 activity(device(author))
                 fakePushClient.reset()
-                then("다시 알림이 간다") {
+                then("같은 회원의 좋아요 알림은 한 번뿐이라 다시 가지 않는다") {
                     val liker = 8227L
                     val token = accessToken(liker)
                     like(reviewId, token).andExpect { status { isOk() } }
@@ -442,7 +443,8 @@ class ReviewLikeControllerTest : BehaviorSpec() {
                     unlike(reviewId, token).andExpect { status { isOk() } }
                     ageLikeRow(reviewId, liker, minutes = 6)
                     like(reviewId, token).andExpect { status { isOk() } }
-                    sentAfterBackground(2)
+                    sentAfterBackground(1)
+                    helpfulRows(author) shouldBe 1
                 }
             }
         }
@@ -451,7 +453,7 @@ class ReviewLikeControllerTest : BehaviorSpec() {
             `when`("존재하지 않는 음식의 이벤트를 직접 처리하면") {
                 fakePushClient.reset()
                 then("예외가 전파되지 않고 발송도 없다") {
-                    shouldNotThrowAny { helpfulPushListener.handle(ReviewLiked(reviewId = 1L, authorMemberId = 8299L, foodId = 999999L)) }
+                    shouldNotThrowAny { helpfulPushListener.handle(ReviewLiked(reviewId = 1L, authorMemberId = 8299L, foodId = 999999L, likerMemberId = 8298L)) }
                     fakePushClient.sent shouldHaveSize 0
                 }
             }

@@ -18,6 +18,7 @@ import com.kbap.common.domain.notification.model.NotificationSetting
 import com.kbap.common.domain.notification.model.NotificationType
 import com.kbap.common.port.push.PushMessage
 import com.kbap.common.port.push.PushClient
+import com.kbap.common.port.push.PushSendLock
 import com.kbap.common.port.push.PushTicket
 import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.extensions.spring.SpringExtension
@@ -63,6 +64,24 @@ class ExpoPushHandlerTest : BehaviorSpec() {
         }
     }
 
+    private class FakeLock : PushSendLock {
+        val owners = mutableMapOf<Long, String>()
+        var refuse: Set<Long> = emptySet()
+        var stealBeforeSend: Set<Long> = emptySet()
+
+        override fun tryAcquire(notificationIds: Collection<Long>, owner: String): Set<Long> =
+            notificationIds.filterTo(linkedSetOf()) { it !in refuse && owners.putIfAbsent(it, owner) == null }
+
+        override fun stillOwned(notificationIds: Collection<Long>, owner: String): Set<Long> {
+            stealBeforeSend.forEach { owners[it] = "other" }
+            return notificationIds.filterTo(linkedSetOf()) { owners[it] == owner }
+        }
+
+        override fun release(notificationIds: Collection<Long>, owner: String) {
+            notificationIds.forEach { owners.remove(it, owner) }
+        }
+    }
+
     init {
         var seq = 0
 
@@ -103,7 +122,7 @@ class ExpoPushHandlerTest : BehaviorSpec() {
                 newsConsent(11L)
                 newsOn(11L)
                 val pushClient = RecordingClient()
-                val handler = ExpoPushHandler(dispatchService, pushClient)
+                val handler = ExpoPushHandler(dispatchService, pushClient, FakeLock(), "test")
 
                 val result = handler.send(PushRequest(NotificationType.NEWS, listOf(11L), args = newsArgs))
 
@@ -123,7 +142,7 @@ class ExpoPushHandlerTest : BehaviorSpec() {
                 newsOn(12L)
                 val pushClient = RecordingClient()
                 pushClient.errorFor = { if (it.to.endsWith("-4]")) "DeviceNotRegistered" else null }
-                val handler = ExpoPushHandler(dispatchService, pushClient)
+                val handler = ExpoPushHandler(dispatchService, pushClient, FakeLock(), "test")
 
                 val result = handler.send(PushRequest(NotificationType.NEWS, listOf(12L), args = newsArgs))
 
@@ -138,7 +157,7 @@ class ExpoPushHandlerTest : BehaviorSpec() {
                 clear()
                 device(13L, "ko")
                 val pushClient = RecordingClient()
-                val handler = ExpoPushHandler(dispatchService, pushClient)
+                val handler = ExpoPushHandler(dispatchService, pushClient, FakeLock(), "test")
 
                 val result = handler.send(PushRequest(NotificationType.NEWS, listOf(13L), args = newsArgs))
 
@@ -146,6 +165,88 @@ class ExpoPushHandlerTest : BehaviorSpec() {
                     result shouldBe PushDispatchResult(sent = 0, failed = 0)
                     pushClient.calls shouldBe 0
                     notificationRepository.findAll() shouldHaveSize 0
+                }
+            }
+        }
+
+        given("커밋 후 발송 deliver") {
+            fun ready(memberId: Long): com.kbap.common.domain.notification.PreparedPush {
+                clear()
+                device(memberId, "ko")
+                device(memberId, "en")
+                newsConsent(memberId)
+                newsOn(memberId)
+                return dispatchService.prepare(PushRequest(NotificationType.NEWS, listOf(memberId), args = newsArgs))
+            }
+
+            `when`("락을 모두 잡으면") {
+                val prepared = ready(21L)
+                val pushClient = RecordingClient()
+                val lock = FakeLock()
+
+                val result = ExpoPushHandler(dispatchService, pushClient, lock, "api-1").deliver(prepared)
+
+                then("collapseId 를 실어 보내고 SENT 를 기록한 뒤 락을 반납한다") {
+                    result shouldBe PushDispatchResult(sent = 2, failed = 0)
+                    pushClient.sent.map { it.collapseId }.toSet() shouldBe prepared.notificationIds.map { it.toString() }.toSet()
+                    dispatchRepository.findByNotificationIdIn(prepared.notificationIds) shouldHaveSize 2
+                    lock.owners shouldBe emptyMap()
+                }
+            }
+
+            `when`("한 알림의 락을 다른 주체가 쥐고 있으면") {
+                val prepared = ready(22L)
+                val pushClient = RecordingClient()
+                val lock = FakeLock().apply { refuse = setOf(prepared.notificationIds.first()) }
+
+                val result = ExpoPushHandler(dispatchService, pushClient, lock, "api-1").deliver(prepared)
+
+                then("그 알림은 보내지 않고 발송 이력도 남기지 않는다") {
+                    result shouldBe PushDispatchResult(sent = 1, failed = 0)
+                    pushClient.sent.map { it.collapseId } shouldBe listOf(prepared.notificationIds.last().toString())
+                    dispatchRepository.findByNotificationId(prepared.notificationIds.first()) shouldHaveSize 0
+                }
+            }
+
+            `when`("발송 직전에 한 알림의 락 소유권을 잃으면") {
+                val prepared = ready(23L)
+                val pushClient = RecordingClient()
+                val lock = FakeLock().apply { stealBeforeSend = setOf(prepared.notificationIds.first()) }
+
+                ExpoPushHandler(dispatchService, pushClient, lock, "api-1").deliver(prepared)
+
+                then("그 알림은 보내지 않고, 남의 락은 반납하지 않는다") {
+                    pushClient.sent shouldHaveSize 1
+                    dispatchRepository.findByNotificationId(prepared.notificationIds.first()) shouldHaveSize 0
+                    lock.owners shouldBe mapOf(prepared.notificationIds.first() to "other")
+                }
+            }
+
+            `when`("이미 발송 이력이 있는 알림을 다시 deliver 하면") {
+                val prepared = ready(24L)
+                val handler = ExpoPushHandler(dispatchService, RecordingClient(), FakeLock(), "api-1")
+                handler.deliver(prepared)
+                val pushClient = RecordingClient()
+
+                val result = ExpoPushHandler(dispatchService, pushClient, FakeLock(), "batch-1").deliver(prepared)
+
+                then("보내지 않는다") {
+                    result shouldBe PushDispatchResult(sent = 0, failed = 0)
+                    pushClient.calls shouldBe 0
+                    dispatchRepository.findByNotificationIdIn(prepared.notificationIds) shouldHaveSize 2
+                }
+            }
+
+            `when`("Expo 가 전송 불명(retryable) 결과를 돌려주면") {
+                val prepared = ready(25L)
+                val pushClient = PushClient { messages -> messages.map { PushTicket.unknown("timeout") } }
+
+                val result = ExpoPushHandler(dispatchService, pushClient, FakeLock(), "api-1").deliver(prepared)
+
+                then("발송 이력 없이 알림함 행을 남겨 재발송 대상으로 둔다") {
+                    result shouldBe PushDispatchResult(sent = 0, failed = 0)
+                    dispatchRepository.findByNotificationIdIn(prepared.notificationIds) shouldHaveSize 0
+                    notificationRepository.findAllById(prepared.notificationIds) shouldHaveSize 2
                 }
             }
         }

@@ -129,7 +129,7 @@ class ExpoPushClientTest : BehaviorSpec({
         }
 
         `when`("두 번째 청크 호출이 재시도 한도까지 서버 오류이면") {
-            then("그 청크만 전부 error 티켓이 되고 예외는 전파되지 않는다") {
+            then("그 청크만 전부 실패 티켓이 되고 예외는 전파되지 않는다") {
                 val (client, server) = fixture()
                 server.expect(requestTo(SEND_URL)).andRespond(withSuccess(okBody(0, 100), MediaType.APPLICATION_JSON))
                 server.expect(ExpectedCount.times(4), requestTo(SEND_URL)).andRespond(withServerError())
@@ -180,37 +180,71 @@ class ExpoPushClientTest : BehaviorSpec({
         }
 
         `when`("5xx 가 재시도 한도를 넘겨 계속되면") {
-            then("요청 4회 뒤 청크 전부 error 티켓이고 마지막 오류가 사유에 남는다") {
+            then("요청 4회 뒤 청크 전부 전송 불명(retryable) 티켓이고 마지막 오류가 사유에 남는다") {
                 val (client, server) = fixture()
                 server.expect(ExpectedCount.times(4), requestTo(SEND_URL)).andRespond(withServerError())
 
                 val tickets = client.send(messages(3))
 
-                tickets.all { !it.ok } shouldBe true
+                tickets.all { !it.ok && it.retryable } shouldBe true
                 tickets[0].error!! shouldContain "500"
                 server.verify()
             }
         }
 
         `when`("400 으로 거부되면") {
-            then("재시도 없이 요청 1회로 청크 전부 error 티켓이다") {
+            then("재시도 없이 요청 1회로 청크 전부 확정 error 티켓이다") {
                 val (client, server) = fixture()
                 server.expect(ExpectedCount.once(), requestTo(SEND_URL)).andRespond(withBadRequest())
 
                 val tickets = client.send(messages(2))
 
-                tickets.all { !it.ok } shouldBe true
+                tickets.all { !it.ok && !it.retryable } shouldBe true
                 tickets[0].error!! shouldContain "400"
                 server.verify()
             }
         }
 
         `when`("응답 본문이 JSON 이 아니면") {
-            then("재시도 없이 청크 전부 error 티켓이다") {
+            then("재시도 없이 청크 전부 전송 불명(retryable) 티켓이다") {
                 val (client, server) = fixture()
                 server.expect(ExpectedCount.once(), requestTo(SEND_URL)).andRespond(withSuccess("not-json", MediaType.APPLICATION_JSON))
 
-                client.send(messages(2)).all { !it.ok } shouldBe true
+                client.send(messages(2)).all { !it.ok && it.retryable } shouldBe true
+                server.verify()
+            }
+        }
+
+        `when`("응답 티켓 수가 메시지 수보다 적으면") {
+            then("모자란 자리는 전송 불명(retryable) 티켓이다") {
+                val (client, server) = fixture()
+                server.expect(requestTo(SEND_URL)).andRespond(withSuccess(okBody(0, 1), MediaType.APPLICATION_JSON))
+
+                val tickets = client.send(messages(2))
+
+                tickets[0].ok shouldBe true
+                tickets[1].ok shouldBe false
+                tickets[1].retryable shouldBe true
+                server.verify()
+            }
+        }
+
+        `when`("collapseId 가 지정된 메시지를 보내면") {
+            then("collapseId 와 같은 값의 tag 를 함께 보내고, 없으면 두 필드를 생략한다") {
+                val (client, server) = fixture()
+                server.expect(requestTo(SEND_URL))
+                    .andExpect(jsonPath("$[0].collapseId").value("42"))
+                    .andExpect(jsonPath("$[0].tag").value("42"))
+                    .andExpect(jsonPath("$[1].collapseId").doesNotExist())
+                    .andExpect(jsonPath("$[1].tag").doesNotExist())
+                    .andRespond(withSuccess(okBody(0, 2), MediaType.APPLICATION_JSON))
+
+                client.send(
+                    listOf(
+                        PushMessage("ExponentPushToken[0]", "t", "b", mapOf("type" to "HELPFUL"), collapseId = "42"),
+                        PushMessage("ExponentPushToken[1]", "t", "b", mapOf("type" to "HELPFUL")),
+                    ),
+                )
                 server.verify()
             }
         }

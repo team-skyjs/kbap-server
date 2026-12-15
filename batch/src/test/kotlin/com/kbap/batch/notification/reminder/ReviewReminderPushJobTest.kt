@@ -247,11 +247,11 @@ class ReviewReminderPushJobTest : BehaviorSpec() {
 
                 run()
 
-                then("다시 대상이 되어 재발송한다") {
-                    fakePushClient.sent shouldHaveSize 2
+                then("같은 주문의 알림은 dedupKey 로 막혀 새 알림을 만들지 않는다") {
+                    fakePushClient.sent shouldHaveSize 1
                     dispatchRepository.findAll().count { it.dispatchStatus == NotificationDispatchStatus.FAILED } shouldBe 1
-                    dispatchRepository.findAll().count { it.dispatchStatus == NotificationDispatchStatus.SENT } shouldBe 1
-                    notificationRepository.findAll() shouldHaveSize 1
+                    dispatchRepository.findAll().count { it.dispatchStatus == NotificationDispatchStatus.SENT } shouldBe 0
+                    notificationRepository.findAll() shouldHaveSize 0
                 }
             }
 

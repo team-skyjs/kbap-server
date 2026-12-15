@@ -76,18 +76,21 @@ class PushReceiptServiceTest : BehaviorSpec() {
     }
 
     private fun accept(prepared: PreparedPush) {
-        dispatchService.record(prepared, prepared.dispatchIds.map { PushOutcome(ok = true, ticketId = "ticket-$it", error = null) })
+        dispatchService.record(prepared, prepared.targets.map { PushOutcome(ok = true, ticketId = "ticket-${it.notificationId}-${it.attemptNo}", error = null) })
     }
 
     private fun send(type: NotificationType, memberId: Long): List<NotificationDispatch> {
         val args = if (type == NotificationType.NEWS) mapOf("title" to "새 소식", "body" to "본문") else mapOf("food" to "김치찌개")
         val prepared = dispatchService.prepare(PushRequest(type, listOf(memberId), args = args))
         accept(prepared)
-        return dispatchRepository.findAllById(prepared.dispatchIds)
+        return dispatchRepository.findByNotificationIdIn(prepared.notificationIds)
     }
 
     private fun apply(dispatch: NotificationDispatch, outcome: ReceiptOutcome, now: LocalDateTime = LocalDateTime.now()) =
         service.apply(mapOf(dispatch.id to outcome), policy, now)
+
+    private fun attempt(notificationId: Long, attemptNo: Int) =
+        dispatchRepository.findByNotificationId(notificationId).single { it.attemptNo == attemptNo }
 
     private fun reload(dispatch: NotificationDispatch) = dispatchRepository.findById(dispatch.id).get()
 
@@ -196,10 +199,12 @@ class PushReceiptServiceTest : BehaviorSpec() {
                     message.data shouldBe notification.data
                     message.channelId shouldBe "news"
                     message.ttlSeconds!! shouldBeInRange 7100..7200
-                    val retry = dispatchRepository.findById(result.resend.dispatchIds.single()).get()
+                    message.collapseId shouldBe dispatch.notificationId.toString()
+                    val retry = result.resend.targets.single()
                     retry.notificationId shouldBe dispatch.notificationId
-                    retry.notificationType shouldBe NotificationType.NEWS
-                    retry.dispatchStatus shouldBe NotificationDispatchStatus.PENDING
+                    retry.type shouldBe NotificationType.NEWS
+                    retry.attemptNo shouldBe 2
+                    dispatchRepository.findByNotificationId(dispatch.notificationId) shouldHaveSize 1
                     notificationRepository.findAll() shouldHaveSize 2
                     result.results shouldContainExactly listOf(NotificationType.NEWS to ReceiptResult.RESENT)
                 }
@@ -219,6 +224,35 @@ class PushReceiptServiceTest : BehaviorSpec() {
                 }
             }
 
+            `when`("원래 TTL 이 있는 알림에 재전송할 오류가 오면") {
+                clear()
+                device(15L)
+                val prepared = dispatchService.prepare(PushRequest(NotificationType.HELPFUL, listOf(15L), args = mapOf("food" to "김치찌개"), ttlSeconds = 600))
+                accept(prepared)
+                val dispatch = dispatchRepository.findByNotificationIdIn(prepared.notificationIds).single()
+
+                val inTime = apply(dispatch, rateExceeded)
+
+                then("남은 시간만 TTL 로 주고 재전송한다") {
+                    inTime.resend.messages.single().ttlSeconds!! shouldBeInRange 500..600
+                }
+            }
+
+            `when`("원래 TTL 이 지난 뒤 재전송할 오류가 오면") {
+                clear()
+                device(16L)
+                val prepared = dispatchService.prepare(PushRequest(NotificationType.HELPFUL, listOf(16L), args = mapOf("food" to "김치찌개"), ttlSeconds = 600))
+                accept(prepared)
+                val dispatch = dispatchRepository.findByNotificationIdIn(prepared.notificationIds).single()
+
+                val late = apply(dispatch, rateExceeded, now = LocalDateTime.now().plusMinutes(11))
+
+                then("재전송하지 않고 알림함 행을 지운다") {
+                    late.resend.isEmpty() shouldBe true
+                    notificationRepository.findAll().shouldBeEmpty()
+                }
+            }
+
             `when`("재전송한 발송이 연달아 MessageRateExceeded 이면") {
                 clear()
                 device(12L)
@@ -227,9 +261,9 @@ class PushReceiptServiceTest : BehaviorSpec() {
 
                 val firstResult = apply(first, rateExceeded)
                 accept(firstResult.resend)
-                val secondResult = apply(dispatchRepository.findById(firstResult.resend.dispatchIds.single()).get(), rateExceeded)
+                val secondResult = apply(attempt(first.notificationId, 2), rateExceeded)
                 accept(secondResult.resend)
-                val thirdResult = apply(dispatchRepository.findById(secondResult.resend.dispatchIds.single()).get(), rateExceeded)
+                val thirdResult = apply(attempt(first.notificationId, 3), rateExceeded)
 
                 then("두 번까지만 재전송하고 세 번째 실패는 알림함 행을 지우며 시도마다 실패 기록이 남는다") {
                     thirdResult.resend.isEmpty() shouldBe true

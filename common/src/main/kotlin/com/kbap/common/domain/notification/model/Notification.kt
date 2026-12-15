@@ -5,13 +5,20 @@ import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
+import jakarta.persistence.Index
 import jakarta.persistence.Table
+import jakarta.persistence.UniqueConstraint
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
+import java.time.Duration
 import java.time.LocalDateTime
 
 @Entity
-@Table(name = "notification")
+@Table(
+    name = "notification",
+    uniqueConstraints = [UniqueConstraint(name = "uk_notification_dedup", columnNames = ["dedup_key", "installation_id"])],
+    indexes = [Index(name = "idx_notification_created_at", columnList = "created_at")],
+)
 class Notification(
     @Column(name = "member_id")
     var memberId: Long? = null,
@@ -33,6 +40,12 @@ class Notification(
     @Column(name = "data")
     var data: Map<String, Any>? = null,
 
+    @Column(name = "dedup_key", length = 100)
+    var dedupKey: String? = null,
+
+    @Column(name = "expires_at")
+    var expiresAt: LocalDateTime? = null,
+
     @Column(name = "read_at")
     var readAt: LocalDateTime? = null,
 ) : BaseEntity() {
@@ -41,6 +54,11 @@ class Notification(
     }
 
     fun isRead(): Boolean = readAt != null
+
+    fun isExpired(now: LocalDateTime): Boolean = expiresAt?.let { !now.isBefore(it) } ?: false
+
+    fun remainingTtlSeconds(now: LocalDateTime, marketingDeadline: LocalDateTime): Int? =
+        (expiresAt ?: marketingDeadline.takeIf { type.marketing })?.let { Duration.between(now, it).seconds.toInt() }
 
     fun foodIdOrNull(): Long? = reminderLongOrNull(DATA_FOOD_ID)
 

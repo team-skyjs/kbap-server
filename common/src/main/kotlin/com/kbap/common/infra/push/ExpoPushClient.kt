@@ -25,6 +25,10 @@ internal data class ExpoMessage(
     val channelId: String,
     @field:JsonInclude(JsonInclude.Include.NON_NULL)
     val ttl: Int? = null,
+    @field:JsonInclude(JsonInclude.Include.NON_NULL)
+    val collapseId: String? = null,
+    @field:JsonInclude(JsonInclude.Include.NON_NULL)
+    val tag: String? = null,
 )
 
 internal data class ExpoTicket(
@@ -61,7 +65,7 @@ class ExpoPushClient internal constructor(
         } catch (e: RetryException) {
             return failAll(chunk, e.cause ?: e, e.retryCount)
         }
-        return List(chunk.size) { i -> tickets.getOrNull(i) ?: PushTicket.error("ticket count mismatch") }
+        return List(chunk.size) { i -> tickets.getOrNull(i) ?: PushTicket.unknown("ticket count mismatch") }
     }
 
     private fun post(chunk: List<PushMessage>): List<PushTicket> =
@@ -69,16 +73,30 @@ class ExpoPushClient internal constructor(
             .uri(SEND_PATH)
             .contentType(MediaType.APPLICATION_JSON)
             .accept(MediaType.APPLICATION_JSON)
-            .body(chunk.map { ExpoMessage(it.to, it.title, it.body, it.data, channelId = it.channelId, ttl = it.ttlSeconds) })
+            .body(chunk.map(::toExpoMessage))
             .retrieve()
             .body(ExpoSendResponse::class.java)
             ?.data
             .orEmpty()
             .map { it.toTicket() }
 
+    private fun toExpoMessage(it: PushMessage) =
+        ExpoMessage(
+            it.to,
+            it.title,
+            it.body,
+            it.data,
+            channelId = it.channelId,
+            ttl = it.ttlSeconds,
+            collapseId = it.collapseId,
+            tag = it.collapseId,
+        )
+
     private fun failAll(chunk: List<PushMessage>, e: Throwable, retries: Int): List<PushTicket> {
         log.warn("Expo push 청크 발송 실패: size={} retries={}", chunk.size, retries, e)
-        val error = PushTicket.error("${e::class.simpleName}: ${e.message}")
+        val message = "${e::class.simpleName}: ${e.message}"
+        val rejected = e is HttpClientErrorException && e !is HttpClientErrorException.TooManyRequests
+        val error = if (rejected) PushTicket.error(message) else PushTicket.unknown(message)
         return List(chunk.size) { error }
     }
 

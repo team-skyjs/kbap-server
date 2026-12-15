@@ -1,7 +1,6 @@
 package com.kbap.common.domain.notification
 
 import com.kbap.common.domain.notification.model.Notification
-import com.kbap.common.domain.notification.model.NotificationDevice
 import com.kbap.common.domain.notification.model.NotificationDispatch
 import com.kbap.common.domain.notification.model.NotificationType
 import org.slf4j.LoggerFactory
@@ -39,9 +38,9 @@ class PushReceiptService(
     fun apply(outcomes: Map<Long, ReceiptOutcome>, policy: ResendPolicy, now: LocalDateTime): ReceiptApplyResult {
         val dispatches = dispatchRepository.findAllById(outcomes.keys)
         val notifications = notificationRepository.findAllById(dispatches.map { it.notificationId }).associateBy { it.id }
-        val attempts = dispatchRepository.findByNotificationIdIn(notifications.keys).groupingBy { it.notificationId }.eachCount()
+        val history = dispatchRepository.findByNotificationIdIn(notifications.keys).groupBy { it.notificationId }
         val messages = mutableListOf<PushEnvelope>()
-        val resendIds = mutableListOf<Long>()
+        val targets = mutableListOf<PushTarget>()
 
         val results = dispatches.map { dispatch ->
             val outcome = outcomes.getValue(dispatch.id)
@@ -54,17 +53,17 @@ class PushReceiptService(
 
             val notification = notifications[dispatch.notificationId]
             val target = notification
-                ?.takeIf { canResend(outcome, attempts.getValue(it.id), it, policy, now) }
-                ?.let { currentTarget(it, dispatch) }
+                ?.takeIf { canResend(outcome, history.getValue(it.id).size, it, policy, now) }
+                ?.let(targetResolver::resolveCurrent)
             if (notification == null || target == null) {
                 notification?.delete()
                 return@map type to ReceiptResult.FAILED
             }
-            resendIds += dispatchRepository.save(NotificationDispatch.pending(notification.id, target.id, target.expoToken, type)).id
-            messages += envelope(notification, target, policy, now)
+            targets += PushTarget(notification.id, target.id, type, history.getValue(notification.id).maxOf { it.attemptNo } + 1)
+            messages += PushEnvelope.of(notification, target, notification.remainingTtlSeconds(now, notification.createdAt + policy.window))
             type to ReceiptResult.RESENT
         }
-        return ReceiptApplyResult(PreparedPush(messages, resendIds), results)
+        return ReceiptApplyResult(PreparedPush(messages, targets), results)
     }
 
     private fun closeAsFailed(dispatch: NotificationDispatch, outcome: ReceiptOutcome, now: LocalDateTime) {
@@ -83,19 +82,9 @@ class PushReceiptService(
     }
 
     private fun canResend(outcome: ReceiptOutcome, attempts: Int, notification: Notification, policy: ResendPolicy, now: LocalDateTime): Boolean =
-        outcome.isRetryable() && attempts <= policy.maxResends && !notification.createdAt.isBefore(now - policy.window)
+        outcome.isRetryable() && attempts <= policy.maxResends && !notification.createdAt.isBefore(now - policy.window) && !notification.isExpired(now)
 
     private fun ReceiptOutcome.isRetryable(): Boolean = errorCode == null || errorCode == MESSAGE_RATE_EXCEEDED
-
-    private fun currentTarget(notification: Notification, dispatch: NotificationDispatch): NotificationDevice? =
-        notification.memberId?.let { memberId ->
-            targetResolver.resolve(listOf(memberId), notification.type).firstOrNull { it.id == dispatch.notificationDeviceId }
-        }
-
-    private fun envelope(notification: Notification, target: NotificationDevice, policy: ResendPolicy, now: LocalDateTime): PushEnvelope {
-        val ttlSeconds = if (notification.type.marketing) Duration.between(now, notification.createdAt + policy.window).seconds.toInt() else null
-        return PushEnvelope(target.expoToken, notification.title, notification.body, notification.data.orEmpty(), notification.type.channelId, ttlSeconds)
-    }
 
     private companion object {
         const val DEVICE_NOT_REGISTERED = "DeviceNotRegistered"

@@ -43,7 +43,7 @@ class ScanSuggestionPushBatchConfig(
             .chunk<Long, Long>(chunkSize)
             .transactionManager(transactionManager)
             .reader(ScanSuggestionMemberIdReader(settingRepository, clock, chunkSize))
-            .writer(ScanSuggestionPushWriter(handler, slot, ttl.seconds.toInt(), meterRegistry))
+            .writer(ScanSuggestionPushWriter(handler, slot, ttl.seconds.toInt(), meterRegistry, clock))
             .build()
         return JobBuilder(jobNameOf(slot), jobRepository)
             .incrementer(RunIdIncrementer())

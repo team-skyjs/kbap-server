@@ -8,13 +8,16 @@ import com.kbap.common.domain.notification.PushTargetResolver
 import com.kbap.common.infra.push.ExpoPushHandler
 import com.kbap.common.infra.push.ExpoPushReceiptClient
 import com.kbap.common.infra.push.ExpoPushClient
+import com.kbap.common.infra.redis.RedisPushSendLock
 import com.kbap.common.port.push.PushHandler
+import com.kbap.common.port.push.PushSendLock
 import com.kbap.common.port.push.PushReceiptClient
 import com.kbap.common.port.push.PushClient
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
+import org.springframework.data.redis.core.StringRedisTemplate
 import java.time.Duration
 import org.springframework.context.annotation.Import
 
@@ -44,6 +47,17 @@ class PushConfig {
     ): PushReceiptClient = ExpoPushReceiptClient.create(baseUrl, accessToken)
 
     @Bean
-    fun pushHandler(dispatchService: PushDispatchService, pushClient: PushClient): PushHandler =
-        ExpoPushHandler(dispatchService, pushClient)
+    @ConditionalOnMissingBean(PushSendLock::class)
+    fun pushSendLock(
+        redis: StringRedisTemplate,
+        @Value("\${kbap.push.send-lock.ttl:2m}") ttl: Duration,
+    ): PushSendLock = RedisPushSendLock(redis, ttl)
+
+    @Bean
+    fun pushHandler(
+        dispatchService: PushDispatchService,
+        pushClient: PushClient,
+        sendLock: PushSendLock,
+        @Value("batch-\${HOSTNAME:local}") instanceId: String,
+    ): PushHandler = ExpoPushHandler(dispatchService, pushClient, sendLock, instanceId)
 }

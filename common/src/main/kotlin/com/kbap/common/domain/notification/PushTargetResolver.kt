@@ -1,5 +1,6 @@
 package com.kbap.common.domain.notification
 
+import com.kbap.common.domain.notification.model.Notification
 import com.kbap.common.domain.notification.model.NotificationConsents
 import com.kbap.common.domain.notification.model.NotificationDevice
 import com.kbap.common.domain.notification.model.NotificationSetting
@@ -45,6 +46,13 @@ class PushTargetResolver(
         if (installationIds.isEmpty() || type != NotificationType.OPERATOR_CHAT) return emptyList()
         return installationIds.distinct().mapNotNull { deviceRepository.findByInstallationId(it) }
             .filter { it.memberId == null && it.tokenInvalidAt == null }
+    }
+
+    @Transactional(readOnly = true)
+    fun resolveCurrent(notification: Notification): NotificationDevice? {
+        val installationId = notification.installationId ?: return null
+        val memberId = notification.memberId ?: return resolveGuests(listOf(installationId), notification.type).firstOrNull()
+        return resolve(listOf(memberId), notification.type).firstOrNull { it.installationId == installationId }
     }
 
     companion object {
