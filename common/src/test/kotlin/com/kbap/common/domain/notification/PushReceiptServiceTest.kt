@@ -224,6 +224,35 @@ class PushReceiptServiceTest : BehaviorSpec() {
                 }
             }
 
+            `when`("원래 TTL 이 있는 알림에 재전송할 오류가 오면") {
+                clear()
+                device(15L)
+                val prepared = dispatchService.prepare(PushRequest(NotificationType.HELPFUL, listOf(15L), args = mapOf("food" to "김치찌개"), ttlSeconds = 600))
+                accept(prepared)
+                val dispatch = dispatchRepository.findByNotificationIdIn(prepared.notificationIds).single()
+
+                val inTime = apply(dispatch, rateExceeded)
+
+                then("남은 시간만 TTL 로 주고 재전송한다") {
+                    inTime.resend.messages.single().ttlSeconds!! shouldBeInRange 500..600
+                }
+            }
+
+            `when`("원래 TTL 이 지난 뒤 재전송할 오류가 오면") {
+                clear()
+                device(16L)
+                val prepared = dispatchService.prepare(PushRequest(NotificationType.HELPFUL, listOf(16L), args = mapOf("food" to "김치찌개"), ttlSeconds = 600))
+                accept(prepared)
+                val dispatch = dispatchRepository.findByNotificationIdIn(prepared.notificationIds).single()
+
+                val late = apply(dispatch, rateExceeded, now = LocalDateTime.now().plusMinutes(11))
+
+                then("재전송하지 않고 알림함 행을 지운다") {
+                    late.resend.isEmpty() shouldBe true
+                    notificationRepository.findAll().shouldBeEmpty()
+                }
+            }
+
             `when`("재전송한 발송이 연달아 MessageRateExceeded 이면") {
                 clear()
                 device(12L)

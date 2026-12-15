@@ -14,7 +14,13 @@ interface NotificationDispatchJpaRepository : JpaRepository<NotificationDispatch
 
     fun findByNotificationIdIn(notificationIds: Collection<Long>): List<NotificationDispatch>
 
-    @Query("select d.notificationId from NotificationDispatch d where d.notificationId in :notificationIds")
+    @Query(
+        """
+        select d.notificationId from NotificationDispatch d
+        where d.notificationId in :notificationIds
+          and d.dispatchStatus <> com.kbap.common.domain.notification.model.NotificationDispatchStatus.FAILED
+        """,
+    )
     fun findDispatchedNotificationIds(@Param("notificationIds") notificationIds: Collection<Long>): List<Long>
 
     @Modifying

@@ -37,12 +37,15 @@ class PushDispatchService(
     }
 
     private fun createNotification(request: PushRequest, device: NotificationDevice, content: PushContent): Notification? {
+        val now = LocalDateTime.now()
+        val expiresAt = request.ttlSeconds?.let { now.plusSeconds(it.toLong()) }
         val dedupKey = request.dedupKey
             ?: return notificationRepository.save(
-                Notification.forDevice(device.memberId, device.installationId, request.type, content.title, content.body, null),
+                Notification.forDevice(device.memberId, device.installationId, request.type, content.title, content.body, null)
+                    .apply { this.expiresAt = expiresAt },
             )
         val inserted = notificationRepository.insertIgnore(
-            device.memberId, device.installationId, request.type.name, content.title, content.body, dedupKey, LocalDateTime.now(),
+            device.memberId, device.installationId, request.type.name, content.title, content.body, dedupKey, expiresAt, now,
         )
         if (inserted == 0) return null
         return notificationRepository.findByDedupKeyAndInstallationId(dedupKey, device.installationId)
@@ -85,26 +88,29 @@ class PushDispatchService(
     @Transactional(readOnly = true)
     fun undispatchedNotificationIds(notificationIds: Collection<Long>): Set<Long> {
         if (notificationIds.isEmpty()) return emptySet()
-        return notificationIds.toSet() - dispatchRepository.findDispatchedNotificationIds(notificationIds).toSet()
+        val active = notificationRepository.findAllById(notificationIds).map { it.id }.toSet()
+        return active - dispatchRepository.findDispatchedNotificationIds(active).toSet()
     }
 
     @Transactional
     fun prepareRedelivery(now: LocalDateTime, minAge: Duration, expireAfter: Duration, lookback: Duration, afterId: Long, limit: Int): RedeliveryBatch {
         val notifications = notificationRepository.findUndispatched(now - lookback, now - minAge, afterId, Limit.of(limit))
+        val lastAttempts = dispatchRepository.findByNotificationIdIn(notifications.map { it.id })
+            .groupBy({ it.notificationId }, { it.attemptNo })
         val messages = mutableListOf<PushEnvelope>()
         val targets = mutableListOf<PushTarget>()
         var expired = 0
 
         notifications.forEach { notification ->
-            val device = notification.takeIf { !it.createdAt.isBefore(now - expireAfter) }?.let(targetResolver::resolveCurrent)
+            val device = notification.takeIf { !it.createdAt.isBefore(now - expireAfter) && !it.isExpired(now) }
+                ?.let(targetResolver::resolveCurrent)
             if (device == null) {
                 notification.delete()
                 expired++
                 return@forEach
             }
-            val ttlSeconds = if (notification.type.marketing) Duration.between(now, notification.createdAt + expireAfter).seconds.toInt() else null
-            messages += PushEnvelope.of(notification, device, ttlSeconds)
-            targets += PushTarget(notification.id, device.id, notification.type)
+            messages += PushEnvelope.of(notification, device, notification.remainingTtlSeconds(now, notification.createdAt + expireAfter))
+            targets += PushTarget(notification.id, device.id, notification.type, (lastAttempts[notification.id]?.max() ?: 0) + 1)
         }
         return RedeliveryBatch(PreparedPush(messages, targets), expired, notifications.lastOrNull()?.id)
     }

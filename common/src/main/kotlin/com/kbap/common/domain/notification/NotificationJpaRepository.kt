@@ -38,8 +38,8 @@ interface NotificationJpaRepository : JpaRepository<Notification, Long> {
     @Modifying
     @Query(
         value = """
-            INSERT IGNORE INTO notification (member_id, installation_id, type, title, body, dedup_key, created_at, updated_at)
-            VALUES (:memberId, :installationId, :type, :title, :body, :dedupKey, :now, :now)
+            INSERT IGNORE INTO notification (member_id, installation_id, type, title, body, dedup_key, expires_at, created_at, updated_at)
+            VALUES (:memberId, :installationId, :type, :title, :body, :dedupKey, :expiresAt, :now, :now)
         """,
         nativeQuery = true,
     )
@@ -50,6 +50,7 @@ interface NotificationJpaRepository : JpaRepository<Notification, Long> {
         @Param("title") title: String,
         @Param("body") body: String,
         @Param("dedupKey") dedupKey: String,
+        @Param("expiresAt") expiresAt: LocalDateTime?,
         @Param("now") now: LocalDateTime,
     ): Int
 
@@ -58,7 +59,11 @@ interface NotificationJpaRepository : JpaRepository<Notification, Long> {
         select n from Notification n
         where n.createdAt >= :from and n.createdAt < :to
           and n.id > :afterId
-          and not exists (select 1 from NotificationDispatch d where d.notificationId = n.id)
+          and not exists (
+              select 1 from NotificationDispatch d
+              where d.notificationId = n.id
+                and d.dispatchStatus <> com.kbap.common.domain.notification.model.NotificationDispatchStatus.FAILED
+          )
         order by n.id
         """,
     )

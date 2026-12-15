@@ -60,7 +60,7 @@ class PushReceiptService(
                 return@map type to ReceiptResult.FAILED
             }
             targets += PushTarget(notification.id, target.id, type, history.getValue(notification.id).maxOf { it.attemptNo } + 1)
-            messages += PushEnvelope.of(notification, target, ttlSeconds(notification, policy, now))
+            messages += PushEnvelope.of(notification, target, notification.remainingTtlSeconds(now, notification.createdAt + policy.window))
             type to ReceiptResult.RESENT
         }
         return ReceiptApplyResult(PreparedPush(messages, targets), results)
@@ -82,12 +82,9 @@ class PushReceiptService(
     }
 
     private fun canResend(outcome: ReceiptOutcome, attempts: Int, notification: Notification, policy: ResendPolicy, now: LocalDateTime): Boolean =
-        outcome.isRetryable() && attempts <= policy.maxResends && !notification.createdAt.isBefore(now - policy.window)
+        outcome.isRetryable() && attempts <= policy.maxResends && !notification.createdAt.isBefore(now - policy.window) && !notification.isExpired(now)
 
     private fun ReceiptOutcome.isRetryable(): Boolean = errorCode == null || errorCode == MESSAGE_RATE_EXCEEDED
-
-    private fun ttlSeconds(notification: Notification, policy: ResendPolicy, now: LocalDateTime): Int? =
-        if (notification.type.marketing) Duration.between(now, notification.createdAt + policy.window).seconds.toInt() else null
 
     private companion object {
         const val DEVICE_NOT_REGISTERED = "DeviceNotRegistered"

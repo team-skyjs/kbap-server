@@ -130,6 +130,25 @@ class UnsentPushRedeliveryJobTest : BehaviorSpec() {
                 }
             }
 
+            `when`("영수증 재전송 결과를 몰라 FAILED 행만 남은 알림이면") {
+                clear()
+                activityMember(506L)
+                val notificationId = unsentHelpful(506L, minutesAgo = 20)
+                jdbcTemplate.update(
+                    "INSERT INTO notification_dispatch (notification_id, attempt_no, notification_type, expo_token, dispatch_status, error, created_at, updated_at) " +
+                        "VALUES (?, 1, 'HELPFUL', 'x', 'FAILED', 'MessageRateExceeded', NOW(6), NOW(6))",
+                    notificationId,
+                )
+
+                run()
+
+                then("다음 시도 번호로 다시 보내 SENT 를 기록한다") {
+                    fakePushClient.sent shouldHaveSize 1
+                    val retry = dispatchRepository.findByNotificationId(notificationId).single { it.attemptNo == 2 }
+                    retry.dispatchStatus shouldBe NotificationDispatchStatus.SENT
+                }
+            }
+
             `when`("만든 지 2분이 안 된 알림이면") {
                 clear()
                 activityMember(502L)

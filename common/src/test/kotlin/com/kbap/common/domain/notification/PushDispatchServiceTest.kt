@@ -335,6 +335,43 @@ class PushDispatchServiceTest : BehaviorSpec() {
                     notificationRepository.findById(due).isPresent shouldBe true
                 }
             }
+
+            `when`("재전송 결과를 몰라 FAILED 행만 남았거나, 원래 만료 시각이 있는 알림이면") {
+                clear()
+                val now = LocalDateTime.now()
+                device(42L, "ko", newer)
+                activityOn(42L)
+                fun prepared(ttlSeconds: Int?, createdAt: LocalDateTime): Long {
+                    val id = service.prepare(PushRequest(NotificationType.HELPFUL, listOf(42L), args = helpfulArgs, ttlSeconds = ttlSeconds))
+                        .notificationIds.single()
+                    jdbcTemplate.update("UPDATE notification SET created_at = ? WHERE id = ?", createdAt, id)
+                    return id
+                }
+                val failedOnly = prepared(null, now.minusMinutes(20))
+                jdbcTemplate.update(
+                    "INSERT INTO notification_dispatch (notification_id, attempt_no, notification_type, expo_token, dispatch_status, error, created_at, updated_at) " +
+                        "VALUES (?, 1, 'HELPFUL', 'x', 'FAILED', 'MessageRateExceeded', ?, ?)",
+                    failedOnly, now, now,
+                )
+                val withTtl = prepared(600, now.minusMinutes(5))
+                val pastTtl = prepared(60, now.minusMinutes(5))
+                jdbcTemplate.update("UPDATE notification SET expires_at = ? WHERE id = ?", now.minusSeconds(1), pastTtl)
+
+                val batch = service.prepareRedelivery(now, Duration.ofMinutes(2), Duration.ofHours(2), Duration.ofHours(24), 0L, 100)
+                val byId = batch.prepared.targets.zip(batch.prepared.messages).associateBy { it.first.notificationId }
+
+                then("FAILED 행만 남은 알림은 다음 시도 번호로 다시 보낸다") {
+                    byId.getValue(failedOnly).first.attemptNo shouldBe 2
+                    byId.getValue(failedOnly).second.ttlSeconds.shouldBeNull()
+                }
+
+                then("원래 TTL 이 있던 알림은 남은 시간만 TTL 로 주고, 만료 시각이 지난 알림은 종결한다") {
+                    byId.getValue(withTtl).second.ttlSeconds!! shouldBeInRange 500..600
+                    byId.keys shouldBe setOf(failedOnly, withTtl)
+                    batch.expired shouldBe 1
+                    notificationRepository.findById(pastTtl).isPresent shouldBe false
+                }
+            }
         }
 
         given("record") {

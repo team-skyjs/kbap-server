@@ -1,5 +1,6 @@
 ALTER TABLE notification
     ADD COLUMN dedup_key VARCHAR(100) NULL AFTER data,
+    ADD COLUMN expires_at DATETIME(6) NULL AFTER dedup_key,
     ADD UNIQUE KEY uk_notification_dedup (dedup_key, installation_id),
     ADD KEY idx_notification_created_at (created_at);
 
